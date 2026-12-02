@@ -61,6 +61,11 @@ Vyžaduje Node.js.
 | `get_todo` | `00000000-0000-0000-0000-000000000000` | chyba „No ToDo item has the supplied ID.“ |
 | `get_todo` | `abc` | chyba „The ToDo ID must be a valid GUID.“ |
 
+Server poskytuje pouze dva nástroje pro čtení úkolů. Samostatné MCP
+resources (zdroje) ani resource templates nejsou v současné implementaci
+registrovány. Data jsou klientům dostupná prostřednictvím nástrojů
+`list_todos` a `get_todo`.
+
 Výsledky `list_todos` odpovídaly seznamu z `GET /api/todos`. Počty v tabulce platí pro naše testovací data.
 
 ![Výsledek list_todos](img/mcp-inspector-list-todos.png)

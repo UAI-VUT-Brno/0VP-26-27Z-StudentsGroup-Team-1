@@ -5,20 +5,26 @@ Slouží jako výchozí bod pro navazující lekce o kontejnerizaci.
 
 ## Struktura repozitáře
 
+
 ```text
 UAI.ZeroVP.sln                 solution – zůstává v kořeni
 src/                           zdrojový kód aplikace
-├─ UAI.ZeroVP.DTO/             kontrakt API
-├─ UAI.ZeroVP.Data/            entita a paměťové úložiště
-└─ UAI.ZeroVP.API/             webové API, kontrolery, mapování
-case-study-a-dockerfile/       výuka – vrstvení Dockerfile
-case-study-b-tooling/          výuka – nástroje a workflow
-case-study-c-configuration/    výuka – konfigurace aplikace
+├─ UAI.ZeroVP.DTO/              kontrakt API
+├─ UAI.ZeroVP.Data/             entity a úložiště
+└─ UAI.ZeroVP.API/              webové API, kontrolery, mapování, MCP
+tests/                         automatizované testy
+docs/                          projektová dokumentace
+scripts/                       pomocné skripty
+.claude/                       konfigurace a definice AI agentů
+.github/workflows/             automatizované kontroly v GitHub Actions
+SOUL.md                        společná pravidla AI agentů
+Dockerfile                     sestavení kontejnerového obrazu
+docker-compose.yml             konfigurace více kontejnerů
 ```
 
-Aplikace i výukové materiály sdílejí jeden kontext, proto se **sestavuje vždy
-z kořene repozitáře** – jak `dotnet build`, tak `docker build`. Podrobnosti
-v sekci [Výukové materiály k Dockeru](#výukové-materiály-k-dockeru).
+
+Aplikace se sestavuje vždy **z kořene repozitáře** – jak `dotnet build`,
+tak `docker build`. Podrobnosti v [docs/docker.md](docs/docker.md).
 
 | Projekt | Typ | Obsah | Závislosti |
 |---|---|---|---|
@@ -26,8 +32,16 @@ v sekci [Výukové materiály k Dockeru](#výukové-materiály-k-dockeru).
 | `UAI.ZeroVP.Data` | Class library | Entita `TodoItem`, rozhraní `ITodoRepository`, paměťová implementace `InMemoryTodoRepository`, ukládání do souboru JSON, registrace do DI | `DTO` |
 | `UAI.ZeroVP.API` | ASP.NET Core Web API | Kontrolery, mapování entita ↔ DTO, konfigurace pipeline | `DTO`, `Data` |
 
-Závislosti tvoří jednosměrný řetěz **DTO → Data → API**. Kontroler zná jen rozhraní
-`ITodoRepository`, takže výměna paměťového úložiště za databázi se ho nedotkne.
+
+Závislosti mezi projekty jsou jednosměrné a nevytvářejí cykly:
+
+- `UAI.ZeroVP.API` závisí na `UAI.ZeroVP.Data` a `UAI.ZeroVP.DTO`.
+- `UAI.ZeroVP.Data` závisí na `UAI.ZeroVP.DTO`.
+- `UAI.ZeroVP.DTO` nezávisí na ostatních projektech aplikace.
+
+Kontrolery a MCP nástroje přistupují k úložišti prostřednictvím rozhraní
+`ITodoRepository`, nikoliv přímo prostřednictvím konkrétní implementace.
+
 
 ## Úložiště dat
 
@@ -38,11 +52,13 @@ cestu mění nastavení `Todo:Storage:FilePath` (v kontejneru `Todo__Storage__Fi
 Prázdná cesta ukládání vypne a data žijí jen v paměti.
 Podrobnosti v [docs/persistence.md](docs/persistence.md).
 
-V kontejneru bez svazku se soubor s odstraněním kontejneru ztratí a každá replika má
-vlastní soubor, tedy i vlastní data. Navazuje se na to:
-[case study A](case-study-a-dockerfile/) to ukazuje v příkladech 4 a 5 (restart
-kontejneru, replikace za nginx), [case study B](case-study-b-tooling/05-compose/)
-pak pojmenovaný svazek, který odstranění kontejneru přežije.
+
+V kontejneru bez svazku se soubor s odstraněním kontejneru ztratí a každá
+replika má vlastní data. Konfigurace Docker Compose používá společný
+pojmenovaný svazek pro data všech tří instancí.
+
+Podrobnosti v [docs/docker.md](docs/docker.md).
+
 
 Když soubor ještě neexistuje (nebo je poškozený), vkládají se při startu čtyři ukázkové úkoly. Vypnout je lze nastavením:
 
@@ -178,31 +194,53 @@ Zdrojové soubory jsou uloženy jako **UTF-8 s BOM**. Bez BOM dekóduje kompilá
 na Windows zdrojový kód systémovou ANSI kódovou stránkou a diakritika v řetězcích
 se rozbije. Pravidlo hlídá `.editorconfig` (`charset = utf-8-bom`).
 
-## Výukové materiály k Dockeru
 
-Nad touto aplikací jsou postavené tři nezávislé case studies, každá o pěti příkladech.
-Každý příklad má zadání pro studenta a komentované řešení. Náročnost stoupá
-od case study A k case study C.
+## Docker
 
-| Case study | Úroveň | Téma |
-|---|---|---|
-| [A – vrstvení Dockerfile](case-study-a-dockerfile/) | začátečníci | jeden Dockerfile, který se postupně zlepšuje: od 1,34 GB k zpevněnému image za 352 MB |
-| [B – nástroje a workflow](case-study-b-tooling/) | mírně pokročilí | životní cyklus, diagnostika rozbitých kontejnerů, vrstvy, registry |
-| [C – konfigurace aplikace](case-study-c-configuration/) | pokročilí | jeden image, mnoho prostředí: proměnné, soubory, priorita zdrojů, tajemství |
-
-Materiály case studies jsou psané **anglicky**; samotná aplikace a tento soubor zůstávají v češtině.
-
-Každá case study končí příkladem s Docker Compose. Všechny tři jsou samostatné –
-lze je probírat v libovolném pořadí nebo jen některý.
-
-### Společné pro všechny case studies
-
-Sestavuje se vždy **z kořene projektu**, Dockerfile se uvádí přepínačem `-f`:
+Pro sestavení obrazu a spuštění tří instancí API použijte z kořene
+repozitáře:
 
 ```bash
-docker build -f case-study-a-dockerfile/02-multi-stage-build/Dockerfile -t zerovp:a02 .
+docker compose up --build -d
 ```
 
-Ignorovací soubory jsou uložené vedle jednotlivých Dockerfile jako
-`<jméno Dockerfile>.dockerignore`, protože všechny příklady sdílejí jeden kontext.
-V běžném projektu patří `.dockerignore` do kořene repozitáře.
+Instance jsou dostupné na portech 5001, 5002 a 5003. Sdílejí společné
+úložiště úkolů a každá instance zapisuje do vlastního logovacího souboru.
+
+Podrobnosti o spuštění, konfiguraci, svazcích a zastavení kontejnerů
+jsou v [docs/docker.md](docs/docker.md).
+
+## Automatizované testy
+
+Projekt používá xUnit a .NET 10. Celou sadu testů lze spustit
+z kořene repozitáře:
+
+```bash
+dotnet test UAI.ZeroVP.sln --configuration Release
+```
+
+Testy ověřují validaci DTO, obě implementace úložiště, kontrolery,
+HTTP API, perzistenci, OpenAPI a MCP.
+
+Stejnou konfiguraci Release používá také workflow `CI` v GitHub Actions.
+
+Dva výkonnostní testy jsou ve výchozím nastavení přeskočeny.
+Spouštějí se pouze při nastavení proměnné prostředí
+`RUN_PERFORMANCE_TESTS=true`.
+
+## Projektová dokumentace
+
+| Oblast | Dokumentace |
+|---|---|
+| OpenAPI a Swagger | [docs/openapi.md](docs/openapi.md) |
+| MCP server | [docs/mcp.md](docs/mcp.md) |
+| Docker | [docs/docker.md](docs/docker.md) |
+| Paralelní spuštění instancí | [docs/multiple-instances.md](docs/multiple-instances.md) |
+| Perzistence dat | [docs/persistence.md](docs/persistence.md) |
+| Perzistentní logování | [docs/persistent-logging.md](docs/persistent-logging.md) |
+| Výkonnost API | [docs/api-performance.md](docs/api-performance.md) |
+| Bezpečnostní kontroly | [docs/security-scanning.md](docs/security-scanning.md) |
+| Pravidla AI agentů | [SOUL.md](SOUL.md) |
+| Automatizovaná AI kontrola kódu | [docs/csharp-review.md](docs/csharp-review.md) |
+| Benchmark AI agentů | [docs/benchmark.md](docs/benchmark.md) |
+| Technická a evaluační zpráva | [docs/report/issue-to-pr-report.md](docs/report/issue-to-pr-report.md) |
