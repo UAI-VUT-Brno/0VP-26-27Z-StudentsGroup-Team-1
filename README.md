@@ -243,4 +243,5 @@ Spouštějí se pouze při nastavení proměnné prostředí
 | Pravidla AI agentů | [SOUL.md](SOUL.md) |
 | Automatizovaná AI kontrola kódu | [docs/csharp-review.md](docs/csharp-review.md) |
 | Benchmark AI agentů | [docs/benchmark.md](docs/benchmark.md) |
+| Evaluace issue-to-PR | [docs/issue-to-pr.md](docs/issue-to-pr.md) |
 | Technická a evaluační zpráva | [docs/report/issue-to-pr-report.md](docs/report/issue-to-pr-report.md) |
