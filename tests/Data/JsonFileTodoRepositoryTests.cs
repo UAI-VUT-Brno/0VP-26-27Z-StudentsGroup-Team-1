@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.Logging.Testing;
+using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.JsonFile;
@@ -76,6 +77,96 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         var remaining = Assert.Single(await instanceA.GetAllAsync());
         Assert.Equal(kept.Id, remaining.Id);
         Assert.True(remaining.IsCompleted);
+    }
+
+    [Fact]
+    public async Task Update_FromStaleVersionInAnotherInstance_ThrowsAndKeepsTheFirstChange()
+    {
+        // Dvě instance API načtou stejný úkol. Druhá změna nesmí přepsat první (lost update).
+        var instanceA = CreateRepository();
+        var instanceB = CreateRepository();
+        var item = CreateItem("Původní");
+        await instanceA.AddAsync(item);
+        var readByA = (await instanceA.GetByIdAsync(item.Id))!;
+        var readByB = (await instanceB.GetByIdAsync(item.Id))!;
+
+        readByA.Title = "Změna z instance A";
+        Assert.True(await instanceA.UpdateAsync(readByA));
+
+        readByB.Title = "Změna z instance B";
+        await Assert.ThrowsAsync<TodoConcurrencyException>(() => instanceB.UpdateAsync(readByB));
+
+        var stored = (await instanceB.GetByIdAsync(item.Id))!;
+        Assert.Equal("Změna z instance A", stored.Title);
+        Assert.Equal(1, stored.Version);
+    }
+
+    [Fact]
+    public async Task Load_FileWithoutVersion_StartsAtVersionZero()
+    {
+        // Soubor uložený před zavedením verzí pole "version" nemá.
+        Directory.CreateDirectory(_directory);
+        var id = Guid.NewGuid();
+        await File.WriteAllTextAsync(FilePath,
+            $$"""[{"id":"{{id}}","title":"Starý úkol","priority":"Normal","isCompleted":false,"createdAtUtc":"2026-10-01T08:00:00+00:00","updatedAtUtc":"2026-10-01T08:00:00+00:00"}]""");
+        var repository = CreateRepository();
+
+        var item = (await repository.GetByIdAsync(id))!;
+        Assert.Equal(0, item.Version);
+
+        item.Title = "Upravený starý úkol";
+        Assert.True(await repository.UpdateAsync(item));
+        Assert.Equal(1, (await repository.GetByIdAsync(id))!.Version);
+    }
+
+    // --- Snímek posledního čtení ------------------------------------------------
+
+    [Fact]
+    public async Task Read_AfterManualEditOfTheFile_SeesTheEdit()
+    {
+        // Instance si drží snímek posledního čtení; ruční úprava souboru ho musí zneplatnit.
+        var repository = CreateRepository();
+        var item = CreateItem("Původní");
+        await repository.AddAsync(item);
+        Assert.Equal("Původní", (await repository.GetByIdAsync(item.Id))!.Title);
+
+        var json = await File.ReadAllTextAsync(FilePath);
+        await File.WriteAllTextAsync(FilePath, json.Replace("Původní", "Upraveno ručně", StringComparison.Ordinal));
+
+        Assert.Equal("Upraveno ručně", (await repository.GetByIdAsync(item.Id))!.Title);
+    }
+
+    [Fact]
+    public async Task Read_AfterWriteOfAnotherInstance_SeesTheWrite()
+    {
+        var instanceA = CreateRepository();
+        var instanceB = CreateRepository();
+        var item = CreateItem("Původní");
+        await instanceA.AddAsync(item);
+        Assert.NotNull(await instanceA.GetByIdAsync(item.Id));
+
+        var readByB = (await instanceB.GetByIdAsync(item.Id))!;
+        readByB.Title = "Změna z instance B";
+        await instanceB.UpdateAsync(readByB);
+
+        Assert.Equal("Změna z instance B", (await instanceA.GetByIdAsync(item.Id))!.Title);
+    }
+
+    [Fact]
+    public async Task FailedUpdate_DoesNotChangeTheSnapshot()
+    {
+        var repository = CreateRepository();
+        var item = CreateItem("Původní");
+        await repository.AddAsync(item);
+        var stale = item.Clone();
+        item.Title = "Uloženo";
+        await repository.UpdateAsync(item);
+
+        stale.Title = "Neuloží se";
+        await Assert.ThrowsAsync<TodoConcurrencyException>(() => repository.UpdateAsync(stale));
+
+        Assert.Equal("Uloženo", (await repository.GetByIdAsync(item.Id))!.Title);
+        Assert.Equal("Uloženo", (await CreateRepository().GetByIdAsync(item.Id))!.Title);
     }
 
     [Fact]

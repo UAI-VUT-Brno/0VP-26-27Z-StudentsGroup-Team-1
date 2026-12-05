@@ -7,7 +7,7 @@ Tasks survive a restart of the API or its container. They are stored in a JSON f
 The file is the single source of truth, so several API instances can share it. Every repository operation:
 
 1. locks the file (see [Locking](#locking)),
-2. reads the current tasks from it,
+2. reads the current tasks from it, unless nothing changed since this instance last used it (see [Snapshot](#snapshot)),
 3. runs the operation on them,
 4. writes the file back if the operation changed something,
 5. releases the lock.
@@ -71,12 +71,14 @@ The file uses the same conventions as the API: camelCase property names, the pri
     "dueAtUtc": null,
     "createdAtUtc": "2026-10-25T13:00:58.762722+00:00",
     "completedAtUtc": null,
-    "updatedAtUtc": "2026-10-25T13:00:58.762722+00:00"
+    "updatedAtUtc": "2026-10-25T13:00:58.762722+00:00",
+    "version": 0
   }
 ]
 ```
 
 `userId` was added later. A file saved before that has no `userId`; such tasks still load and have `userId: null`.
+`version` was added later as well. Tasks without it load with version `0`.
 
 ## Tests
 
@@ -85,9 +87,9 @@ Tests never touch `src/UAI.ZeroVP.API/data/`. The API test factories set `Todo:S
 | Test class | What it covers |
 |---|---|
 | `JsonFileTodoStoreTests` | Save and load of all fields, missing file, corrupted file variants, backup of the corrupted file, atomic overwrite |
-| `JsonFileTodoRepositoryTests` | Two repositories over one file (= two instances): changes are visible through the other one, concurrent writes lose no task, sample data are created once, a failed write leaves the file unchanged, waiting for and timing out on the lock |
+| `JsonFileTodoRepositoryTests` | Two repositories over one file (= two instances): changes are visible through the other one, concurrent writes lose no task, an update from a stale version in the other instance is rejected, sample data are created once, a failed write leaves the file unchanged, waiting for and timing out on the lock, the snapshot sees manual edits and writes of the other instance, a file without `version` |
 | `JsonFileTodoDataTests` | DI registration; a change is in the file immediately; a host is stopped and a new host on the same file loads the tasks (restart), changes and deletions survive, a corrupted file at start |
-| `InMemoryTodoRepositoryTests` | The repository starts from given items instead of sample data |
+| `InMemoryTodoRepositoryTests` | The repository starts from given items instead of sample data; versions and conflicts; concurrent readers never see part of a batch |
 
 ## Locking
 
@@ -97,3 +99,40 @@ Several instances (processes) may use the file at the same time, so every operat
 - **Inside one process**: a `SemaphoreSlim` in the repository, so concurrent requests of one instance queue up instead of polling the lock file.
 
 Reads hold the lock too, so they never see a file that is being replaced.
+
+## Concurrent changes of one task
+
+Every task has a `version`. A new task has `0`; every successful `UpdateAsync` increases it by one.
+`UpdateAsync` compares the version of the changed task with the stored one and writes only when they match,
+all inside the lock. Otherwise it throws `TodoConcurrencyException`, and the API answers `409 Conflict`.
+
+Without this, `PUT` and `complete` could lose a change: they read the task in one locked operation
+and write it in another, so another request (or instance) could change the task in between, and the later
+write would silently overwrite it. The in-memory repository uses the same rule under its own lock.
+
+## Batches
+
+`AddRangeAsync` (used by `POST /api/todos/repeat`) stores all tasks or none. The in-memory repository
+checks the whole batch and adds it under one lock, which reads use too, so a concurrent `GET` sees either
+the whole batch or none of it.
+
+## Snapshot
+
+Reading the file is the expensive part of an operation on Windows: the antivirus scans a freshly written
+file when it is opened, which takes 5–10 ms. Under load all requests of an instance queue for the lock,
+so the delay adds up (see [api-performance.md](api-performance.md#json-file-storage-under-load)).
+
+Each repository therefore keeps the tasks from its last read or write together with the file's last-write
+time and size. Under the lock it compares them with the current file and reads the file only when they differ,
+that is after a write of another instance or a manual edit. When a write would leave the same last-write time
+as before (two writes within one clock tick of the file system), the time is moved forward by one millisecond,
+so another instance cannot mistake the new file for the old one.
+
+This relies on a file system with at least millisecond timestamps (NTFS, ext4, Docker volumes), not FAT.
+
+## Limitations
+
+- Every write rewrites the whole file and all writes of all instances are serialized by one lock.
+  The file suits a teaching API with hundreds of tasks, not a large data set; a database would replace it.
+- `GET /api/todos` supports paging (`skip`, `take`), but the repository still loads all tasks;
+  paging limits the response, not the work of the storage.
