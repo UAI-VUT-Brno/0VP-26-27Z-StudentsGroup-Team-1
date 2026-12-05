@@ -34,7 +34,7 @@ It is invoked with an issue number and an optional base branch:
 
 These examples refer to the historical benchmark cases.
 
-The workflow consists of an orchestrator and four specialised agents:
+The workflow consists of an orchestrator and five specialised agents:
 
 | Component | Responsibility |
 |---|---|
@@ -42,6 +42,7 @@ The workflow consists of an orchestrator and four specialised agents:
 | Planner | Inspects the repository and produces an implementation plan |
 | Implementer | Implements the plan, creates tests and commits changes |
 | QA | Runs the Release test suite, diagnoses failures and attempts repairs |
+| Reviewer | Read-only review of the whole change against the issue, rules and tests; its blocking findings go back to the implementer |
 | Release | Updates documentation, checks the diff, pushes the branch and creates the PR |
 
 The execution sequence is:
@@ -65,6 +66,9 @@ Implementer -> Code, tests and commits
 QA -> Test execution and bounded repairs
     |
     v
+Reviewer -> Review of the change against the issue
+    |        (blocking findings -> Implementer -> QA, at most 2 times)
+    v
 Release -> Documentation and pull request
     |
     v
@@ -77,9 +81,17 @@ the initial attempt, and therefore at most three repair cycles.
 If verification remains unsuccessful, the release agent is
 instructed to create a draft PR containing the remaining failures.
 
+The review stage runs after QA and before anything is pushed.
+The reviewer has only read tools. Critical and High findings are
+blocking: the implementer fixes them, QA reruns the tests and the
+reviewer checks the change again, for at most three review cycles.
+If blocking findings remain, the PR is created as a draft and lists
+them. Every review is kept in `.issue-to-pr/<n>/review-<k>.md`.
+
 The agents do not autonomously merge pull requests.
 
-The evaluated workflow revision was
+The benchmark runs below used the workflow without the review
+stage. The evaluated workflow revision was
 `fbff347edad07eea0e17506e923ce5f952f13012`.
 
 [Evaluated workflow source](https://github.com/UAI-VUT-Brno/0VP-26-27Z-StudentsGroup-Team-1/tree/fbff347edad07eea0e17506e923ce5f952f13012/.claude)
@@ -248,11 +260,14 @@ The reviewer evaluates proposed changes against:
 - [C# review prompt](../.claude/skills/issue-to-pr/prompts/review-csharp.md)
 - Existing detailed repository rules
 
-It is designed to run independently through GitHub Actions on
-eligible pull requests targeting main.
+It is used in two places:
 
-The existing issue-to-PR orchestrator does not automatically
-invoke the reviewer.
+1. **Stage 7 of `/issue-to-pr`.** The orchestrator invokes the
+   reviewer before the branch is pushed and repairs blocking
+   findings (see [Workflow](#workflow)).
+2. **GitHub Actions** on eligible pull requests targeting main,
+   as an additional check of every pull request, including those
+   written by people.
 
 The four benchmark runs described above were conducted before
 the reviewer was introduced. Their results must not be attributed

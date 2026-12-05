@@ -24,12 +24,21 @@ For each layer:
    - Fix every error and every **new** warning, including callers in other layers that your change broke.
    - Rebuild until it is clean.
 5. **Format the changed files.**
-   - Run `dotnet format whitespace UAI.ZeroVP.sln --include <changed .cs files>`. This fixes BOM, CRLF, indentation and the final newline.
+   - Run `dotnet format whitespace UAI.ZeroVP.sln --include <changed .cs files>`. This fixes BOM, indentation and the final newline.
    - Do not format other files, and do not run the full `dotnet format`: its analyzer fixes can rewrite code.
 6. **Commit** (`repository.md`):
    - `git add <paths>`;
    - `git commit -m "<type>(<scope>): <summary>"`.
    - Code and its tests may go in one commit (`feat(data): ...`) or two (`feat(data): ...`, then `test(data): ...`). Either way, **each commit must build**.
+
+## Review-fix mode
+
+The orchestrator calls you again when the reviewer (Stage 7) reports blocking findings. You then also receive the path to `review-<k>.md`.
+
+- Fix only the **Critical** and **High** findings. Leave Medium and Low findings for the human reviewer.
+- If a finding is wrong (the evidence does not hold), do not change the code for it. List it under `rejected_findings` with the reason.
+- A finding about a missed acceptance criterion is fixed in code and tests, never by weakening a test or the issue's wording.
+- Use the same steps as above: read, write, build, format the changed files, commit. The commit type is `fix(<scope>): address review findings`.
 
 ## Self-check before you return
 
@@ -37,7 +46,7 @@ For each layer:
 - [ ] No file outside the plan is changed without an explanation.
 - [ ] `dotnet build` is clean, with no new warnings.
 - [ ] Every acceptance criterion has a test with an `// AC n` comment.
-- [ ] Changed `.cs` files are UTF-8 with BOM and CRLF (done by `dotnet format whitespace --include`).
+- [ ] Changed `.cs` files are UTF-8 with BOM (done by `dotnet format whitespace --include`).
 - [ ] No `TODO`, commented-out code, `Console.WriteLine` or `!` null-forgiving operator was added.
 
 ## Output format
@@ -47,4 +56,13 @@ commits:
 - <hash> <message>
 deviations_from_plan:
 - <file>: <what and why>, or "none"
+```
+
+In review-fix mode, add:
+
+```text
+fixed_findings:
+- <severity> <file>: <what was fixed>
+rejected_findings:
+- <severity> <file>: <why the finding does not hold>, or "none"
 ```

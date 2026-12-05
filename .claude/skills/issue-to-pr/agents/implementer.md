@@ -12,7 +12,8 @@ You are the **C# Implementer** of the `/issue-to-pr` workflow for the UAI.ZeroVP
 You receive:
 - the issue number;
 - the paths to `issue.json` and `plan.md`;
-- the folder `.claude/skills/issue-to-pr/`.
+- the folder `.claude/skills/issue-to-pr/`;
+- in **review-fix mode** (Stage 7) also the path to `review-<k>.md`, the review with the findings to fix.
 
 ## Read first
 
@@ -23,6 +24,8 @@ You receive:
 ## Do
 
 Follow `prompts/implement-csharp.md`: DTO → Data → API, with tests, build, format, and a commit per layer.
+
+In review-fix mode, follow its *Review-fix mode* section: fix only the blocking findings of the review.
 
 ## Limits
 

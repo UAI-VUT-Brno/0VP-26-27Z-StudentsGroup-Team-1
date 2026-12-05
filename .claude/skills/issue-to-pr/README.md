@@ -7,8 +7,9 @@ An autonomous workflow that turns a GitHub issue of this repository into a verif
 3. create a feature branch;
 4. implement the C# code and tests across all layers;
 5. run a self-healing build-and-test loop;
-6. sync the docs;
-7. open the PR with `gh`.
+6. review the change with a read-only reviewer and repair blocking findings;
+7. sync the docs;
+8. open the PR with `gh`.
 
 ## Layout
 
@@ -18,14 +19,14 @@ An autonomous workflow that turns a GitHub issue of this repository into a verif
 └─ skills/issue-to-pr/            the pack (a Claude Code skills-directory plugin)
    ├─ .claude-plugin/plugin.json  plugin manifest, loads agents/ as subagents
    ├─ SKILL.md                    orchestrator, invoked as /issue-to-pr
-   ├─ agents/                     subagents: planner, implementer, qa, release
+   ├─ agents/                     subagents: planner, implementer, qa, reviewer, release
    ├─ prompts/                    modular prompt library
    └─ rules/                      architecture and repository rules
 ```
 
 The folder is a [skills-directory plugin](https://code.claude.com/docs/en/plugins/create#share-the-plugin-through-a-repository):
 - its root `SKILL.md` is the `/issue-to-pr` command;
-- the files in `agents/` load as the subagents `issue-to-pr:planner`, `issue-to-pr:implementer`, `issue-to-pr:qa` and `issue-to-pr:release`, each with its own tool list.
+- the files in `agents/` load as the subagents `issue-to-pr:planner`, `issue-to-pr:implementer`, `issue-to-pr:qa`, `issue-to-pr:reviewer` and `issue-to-pr:release`, each with its own tool list.
 
 ## Requirements
 
@@ -59,7 +60,7 @@ Once started, the run needs no input. Every command it uses is pre-approved in [
 - **Commands outside the allowlist stall the run.** Claude Code asks for approval and waits. An unattended run then never finishes (acceptance criterion 3). The agents can still decide to run such a command, so treat a prompt during a run as a bug in the allowlist or in an agent prompt, and fix it there.
 - **Untrusted workspace.** Claude Code ignores the project `.claude/settings.json`, including the allowlist and the deny rules, until the workspace trust dialog has been accepted. The plugin also does not load. Start Claude Code in the repository root and accept the dialog before the first run.
 - **Push.** The only allowed push is `git push -u origin feat/t1-<n>-<slug>`. The deny rules block force pushes (`-f`, `--force*`, `+refspec`), refspecs with a `:` (pushing to another branch, deleting a branch), `--delete`/`-d`, `--no-verify`, `--all`, `--mirror`, `--prune` and any extra argument after the branch name. `main` is also protected on GitHub, but `feature/*` and `benchmark/base-*` are not, so the deny rules are the only protection for those branches.
-- **Planner.** The planner has only Read, Grep and Glob, so it is read-only by its tools, not just by its prompt.
+- **Planner and reviewer.** Both have only Read, Grep and Glob, so they are read-only by their tools, not just by their prompts.
 - **Attribution.** `attribution.pr` is empty, so Claude Code does not append its default line to the PR body. The `release` agent writes its own attribution line above `Closes #<n>`, which stays the last line.
 
 ## Stages
@@ -73,8 +74,9 @@ Once started, the run needs no input. Every command it uses is pre-approved in [
 | 4 | Branch | orchestrator | `feat/t1-<n>-<short-slug>` |
 | 5 | Implement | `implementer` | commits per layer |
 | 6 | Verify & repair | `qa` | `dotnet test --configuration Release`, at most 4 attempts |
-| 7–8 | Docs sync & release | `release` | push, PR `[0VP-T1-NN] <title>` ending with `Closes #<n>` (draft if tests still fail) |
-| 9 | Summary | orchestrator | final report, `.issue-to-pr/<n>/run.md` |
+| 7 | Review & repair | `reviewer` (read-only: Read, Grep, Glob), then `implementer` + `qa` for blocking findings | `.issue-to-pr/<n>/review-<k>.md`, at most 3 review cycles |
+| 8–9 | Docs sync & release | `release` | push, PR `[0VP-T1-NN] <title>` ending with `Closes #<n>` (draft if tests still fail or blocking review findings remain) |
+| 10 | Summary | orchestrator | final report, `.issue-to-pr/<n>/run.md` |
 
 The run folder `.issue-to-pr/<n>/` is git-ignored. Its `run.md` keeps a timestamped log of the stages, the first-attempt result and the number of repair cycles, which the benchmark uses.
 
