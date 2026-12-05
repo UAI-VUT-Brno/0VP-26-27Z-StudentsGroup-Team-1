@@ -21,7 +21,8 @@ public static class TodoMapper
         IsCompleted = entity.IsCompleted,
         DueAtUtc = entity.DueAtUtc,
         CreatedAtUtc = entity.CreatedAtUtc,
-        CompletedAtUtc = entity.CompletedAtUtc
+        CompletedAtUtc = entity.CompletedAtUtc,
+        Version = entity.Version
     };
 
     /// <summary>Vytvoří novou entitu z požadavku na založení úkolu.</summary>
@@ -35,7 +36,7 @@ public static class TodoMapper
         Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
         Priority = request.Priority,
         IsCompleted = false,
-        DueAtUtc = null,
+        DueAtUtc = request.DueAtUtc?.ToUniversalTime(),
         CreatedAtUtc = nowUtc,
         CompletedAtUtc = null,
         UpdatedAtUtc = nowUtc
@@ -71,7 +72,7 @@ public static class TodoMapper
     }
 
     /// <summary>
-    /// Promítne data z požadavku do existující entity. Uživatel se nemění.
+    /// Promítne data z požadavku do existující entity (úplná aktualizace včetně termínu). Uživatel se nemění.
     /// Hlídá i přechod stavu dokončení, aby <c>CompletedAtUtc</c> odpovídal příznaku.
     /// </summary>
     public static void ApplyTo(this UpdateTodoItemRequest request, TodoItem entity, DateTimeOffset nowUtc)
@@ -79,6 +80,7 @@ public static class TodoMapper
         entity.Title = request.Title.Trim();
         entity.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
         entity.Priority = request.Priority;
+        entity.DueAtUtc = request.DueAtUtc?.ToUniversalTime();
         entity.SetCompletionState(request.IsCompleted, nowUtc);
         entity.UpdatedAtUtc = nowUtc;
     }

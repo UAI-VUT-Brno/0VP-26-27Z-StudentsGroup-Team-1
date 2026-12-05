@@ -20,6 +20,17 @@ You receive:
 - The issue requirements, when available.
 - The available repository and test context.
 
+You are used in two places:
+
+- **Stage 7 of `/issue-to-pr`**, before the branch is pushed. You then
+  receive `issue.json`, `plan.md`, `run.md` (with the test results of
+  the QA agent) and the path to `review-<k>.patch` in `.issue-to-pr/<n>/`.
+  Compare the change with the **issue**, not only with the plan: the plan
+  can narrow a requirement by mistake. The orchestrator reads the two
+  *Verdict* lines at the end of your review to decide whether the implementer has to repair
+  the change, so it must always be present.
+- **The `C# AI Review` workflow** on pull requests, with only the diff.
+
 ## Read first
 
 1. `SOUL.md` at the repository root.

@@ -189,7 +189,12 @@ A direct health request can also be made from the host:
 Invoke-WebRequest http://localhost:5001/health -UseBasicParsing
 ```
 
-A healthy API returns HTTP `200 OK`.
+A healthy API returns HTTP `200 OK` with the text `Healthy`. The check also reads the task storage
+(lock and read of `todos.json`, at most 3 seconds). When the volume is unavailable or the file cannot be
+locked or read, `/health` returns `503 Service Unavailable` with `Unhealthy`, and Docker marks the container
+`unhealthy` after three failed checks. The cause is written to the instance log.
+
+`/health` is not subject to rate limiting, so the health check cannot fail because of client traffic.
 
 ## Configuration
 
@@ -204,3 +209,7 @@ ASPNETCORE_ENVIRONMENT
 ```
 
 ASP.NET Core maps double underscores (`__`) in environment-variable names to nested configuration sections.
+
+Rate limiting uses its defaults from `appsettings.json` (300 requests per client IP address in 10 seconds,
+per instance). It can be changed with `RateLimiting__Enabled`, `RateLimiting__PermitLimit` and
+`RateLimiting__WindowSeconds`.

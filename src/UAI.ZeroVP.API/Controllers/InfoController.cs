@@ -14,6 +14,8 @@ namespace UAI.ZeroVP.API.Controllers;
 [ApiController]
 [Route("api/info")]
 [Produces("application/json")]
+[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json",
+    Description = "Klient poslal příliš mnoho požadavků; má to zkusit znovu po době z hlavičky Retry-After.")]
 [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError, "application/problem+json",
     Description = "Neočekávaná chyba serveru.")]
 public sealed class InfoController : ControllerBase
@@ -38,7 +40,7 @@ public sealed class InfoController : ControllerBase
     }
 
     /// <summary>Vrátí informace o běžící instanci API.</summary>
-       /// <response code="200">Popis instance včetně jejího jména a počtu úkolů v úložišti.</response>
+    /// <response code="200">Popis instance včetně jejího jména a počtu úkolů v úložišti.</response>
     [HttpGet]
     [ProducesResponseType(typeof(InstanceInfoDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<InstanceInfoDto>> Get(CancellationToken cancellationToken)

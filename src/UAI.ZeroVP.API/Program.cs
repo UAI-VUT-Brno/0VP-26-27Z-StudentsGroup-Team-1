@@ -1,9 +1,14 @@
-﻿using System.Text.Json;
+﻿using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.OpenApi;
+using UAI.ZeroVP.API.Health;
 using UAI.ZeroVP.API.OpenApi;
 using UAI.ZeroVP.API.Instance;
 using UAI.ZeroVP.API.Mcp;
+using UAI.ZeroVP.API.RateLimiting;
 using UAI.ZeroVP.Data.DependencyInjection;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.JsonFile;
@@ -46,7 +51,7 @@ builder.Services.AddSerilog((services, loggerConfiguration) =>
                 shared: true,
                 outputTemplate:
                     "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] [{InstanceName}] [{SourceContext}] {Message:lj}{NewLine}{Exception}");
-            
+
         });
 });
 
@@ -73,7 +78,7 @@ builder.Services.AddProblemDetails();
 // Zdroj času jako služba – kontrolery i repozitář si ho berou z DI.
 builder.Services.AddSingleton(TimeProvider.System);
 
-// Datová vrstva: paměťové úložiště. Nastavení se čte ze sekce "Todo",
+// Datová vrstva. Nastavení ukázkových dat se čte ze sekce "Todo",
 // v kontejneru ho lze přepsat proměnnou prostředí Todo__SeedSampleData.
 // S vyplněnou cestou Todo:Storage:FilePath se úkoly čtou a ukládají do souboru JSON při každé
 // operaci, takže ho může sdílet víc instancí API; prázdná cesta = data jen v paměti (např. v testech).
@@ -96,8 +101,57 @@ else
         options => builder.Configuration.GetSection(InMemoryTodoOptions.SectionName).Bind(options));
 }
 
-// Kontrola zdraví aplikace – později ji využije HEALTHCHECK v Dockerfile.
-builder.Services.AddHealthChecks();
+// Kontrola zdraví aplikace pro HEALTHCHECK v Dockerfile. Ověřuje i úložiště úkolů:
+// aplikace, která nedokáže přečíst todos.json, zdravá není. Časový limit je kratší
+// než timeout HEALTHCHECK (5 s), aby /health stihl odpovědět "Unhealthy".
+builder.Services.AddHealthChecks()
+    .AddCheck<TodoStorageHealthCheck>(TodoStorageHealthCheck.Name, timeout: TimeSpan.FromSeconds(3));
+
+// Omezení počtu požadavků z jedné IP adresy – ochrana před zahlcením jedním klientem.
+var rateLimiting = builder.Configuration.GetSection(RateLimitingOptions.SectionName).Get<RateLimitingOptions>()
+    ?? new RateLimitingOptions();
+
+if (rateLimiting.Enabled)
+{
+    builder.Services.AddRateLimiter(options =>
+    {
+        options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+        options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            // /health se neomezuje: HEALTHCHECK Dockeru nesmí kontejner shodit kvůli limitu.
+            context.Request.Path.StartsWithSegments("/health")
+                ? RateLimitPartition.GetNoLimiter("health")
+                : RateLimitPartition.GetFixedWindowLimiter(
+                    context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = rateLimiting.PermitLimit,
+                        Window = TimeSpan.FromSeconds(rateLimiting.WindowSeconds),
+                        QueueLimit = 0
+                    }));
+
+        // Odpověď 429 ve stejném formátu ProblemDetails jako ostatní chyby, s hlavičkou Retry-After.
+        options.OnRejected = async (context, cancellationToken) =>
+        {
+            if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+            {
+                context.HttpContext.Response.Headers.RetryAfter =
+                    ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+            }
+
+            var problemDetails = context.HttpContext.RequestServices.GetRequiredService<IProblemDetailsService>();
+            await problemDetails.WriteAsync(new ProblemDetailsContext
+            {
+                HttpContext = context.HttpContext,
+                ProblemDetails =
+                {
+                    Status = StatusCodes.Status429TooManyRequests,
+                    Title = "Příliš mnoho požadavků",
+                    Detail = "Limit počtu požadavků byl překročen. Zkuste to znovu později."
+                }
+            });
+        };
+    });
+}
 
 // Popis API ve formátu OpenAPI. Dokument generuje vestavěná knihovna .NET 10
 // (Microsoft.AspNetCore.OpenApi) a vystavuje ho na /openapi/v1.json.
@@ -116,7 +170,7 @@ builder.Services.AddOpenApi(options =>
 
         return Task.CompletedTask;
     });
-    
+
     // Co generátor z kódu nevyčte: endpoint /health, hlavička Location, odpovědi bez těla,
     // typ data s vlastním převodníkem JSON.
     options.AddDocumentTransformer<HealthCheckDocumentTransformer>();
@@ -190,6 +244,12 @@ app.UseSerilogRequestLogging(options =>
         return LogEventLevel.Information;
     };
 });
+
+// Až za logováním požadavků, aby se odmítnuté požadavky (429) v logu objevily jako Warning.
+if (rateLimiting.Enabled)
+{
+    app.UseRateLimiter();
+}
 
 if (swaggerEnabled)
 {

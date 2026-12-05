@@ -1,6 +1,8 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Mvc;
 using UAI.ZeroVP.API.Mapping;
 using UAI.ZeroVP.Data.Abstractions;
+using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.API.Controllers;
@@ -8,15 +10,20 @@ namespace UAI.ZeroVP.API.Controllers;
 /// <summary>
 /// REST rozhraní nad seznamem úkolů.
 /// Kontroler zná pouze rozhraní <see cref="ITodoRepository"/> – nikoli to,
-/// že za ním stojí paměťové úložiště.
+/// zda za ním stojí paměť, nebo soubor JSON sdílený několika instancemi.
 /// </summary>
 [ApiController]
 [Route("api/todos")]
 [Produces("application/json")]
+[ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests, "application/problem+json",
+    Description = "Klient poslal příliš mnoho požadavků; má to zkusit znovu po době z hlavičky Retry-After.")]
 [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError, "application/problem+json",
     Description = "Neočekávaná chyba serveru.")]
 public sealed class TodosController : ControllerBase
 {
+    /// <summary>Největší povolená velikost stránky v <c>GET /api/todos</c>.</summary>
+    public const int MaxPageSize = 1000;
+
     private readonly ITodoRepository _repository;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<TodosController> _logger;
@@ -29,19 +36,27 @@ public sealed class TodosController : ControllerBase
         _logger = logger;
     }
 
-    /// <summary>Vrátí seznam úkolů, volitelně filtrovaný podle uživatele a stavu dokončení.</summary>
-    /// <remarks>Úkoly jsou seřazené od nejvyšší priority; při shodné prioritě od nejstaršího.</remarks>
+    /// <summary>Vrátí seznam úkolů, volitelně filtrovaný podle uživatele a stavu dokončení a stránkovaný.</summary>
+    /// <remarks>
+    /// Úkoly jsou seřazené od nejvyšší priority; při shodné prioritě od nejstaršího.
+    /// Stránkování: <c>skip</c> přeskočí daný počet úkolů, <c>take</c> omezí počet vrácených.
+    /// Bez nich vrátí všechny úkoly. Stránka kratší než <c>take</c> je poslední.
+    /// </remarks>
     /// <param name="userId">Identifikátor uživatele; vynechání znamená bez filtru.</param>
     /// <param name="isCompleted">Filtr <c>true</c>/<c>false</c>; vynechání znamená bez filtru.</param>
+    /// <param name="skip">Kolik úkolů od začátku seřazeného seznamu přeskočit; 0 nebo víc.</param>
+    /// <param name="take">Kolik úkolů nejvýše vrátit, 1 až 1000; vynechání znamená všechny.</param>
     /// <param name="cancellationToken">Token pro zrušení operace.</param>
-    /// <response code="200">Seznam úkolů seřazený podle priority a data vzniku.</response>
-    /// <response code="400">Parametr <c>isCompleted</c> nemá hodnotu <c>true</c> ani <c>false</c>.</response>
+    /// <response code="200">Seznam (stránka) úkolů seřazený podle priority a data vzniku.</response>
+    /// <response code="400">Parametr <c>isCompleted</c> nemá hodnotu <c>true</c> ani <c>false</c>, nebo <c>skip</c>/<c>take</c> je mimo rozsah.</response>
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<TodoItemDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IReadOnlyList<TodoItemDto>>> GetAll(
         [FromQuery] string? userId,
         [FromQuery] bool? isCompleted,
+        [FromQuery, Range(0, int.MaxValue, ErrorMessage = "Parametr skip nesmí být záporný.")] int? skip,
+        [FromQuery, Range(1, MaxPageSize, ErrorMessage = "Parametr take musí být 1 až 1000.")] int? take,
         CancellationToken cancellationToken)
     {
         var items = await _repository.GetAllAsync(
@@ -49,7 +64,18 @@ public sealed class TodosController : ControllerBase
             isCompleted: isCompleted,
             cancellationToken: cancellationToken);
 
-        return Ok(items.Select(item => item.ToDto()).ToList());
+        IEnumerable<TodoItem> page = items;
+        if (skip is { } skipCount)
+        {
+            page = page.Skip(skipCount);
+        }
+
+        if (take is { } takeCount)
+        {
+            page = page.Take(takeCount);
+        }
+
+        return Ok(page.Select(item => item.ToDto()).ToList());
     }
 
     /// <summary>Vrátí jeden úkol podle identifikátoru.</summary>
@@ -127,8 +153,11 @@ public sealed class TodosController : ControllerBase
     /// <summary>Přepíše existující úkol novými hodnotami.</summary>
     /// <remarks>
     /// Jde o úplnou aktualizaci: hodnota, která v těle chybí, se nastaví na výchozí
-    /// (<c>description</c> na <c>null</c>, <c>priority</c> na <c>Normal</c>, <c>isCompleted</c> na <c>false</c>).
+    /// (<c>description</c> a <c>dueAtUtc</c> na <c>null</c>, <c>priority</c> na <c>Normal</c>,
+    /// <c>isCompleted</c> na <c>false</c>).
     /// Uživatel, kterému úkol patří (<c>userId</c>), se nemění.
+    /// S polem <c>version</c> se změna uloží, jen pokud úkol mezitím nikdo jiný nezměnil;
+    /// jinak vrátí <c>409 Conflict</c> a klient má úkol načíst znovu.
     /// </remarks>
     /// <param name="id">Identifikátor úkolu.</param>
     /// <param name="cancellationToken">Token pro zrušení operace.</param>
@@ -136,11 +165,13 @@ public sealed class TodosController : ControllerBase
     /// <response code="200">Aktualizovaný úkol.</response>
     /// <response code="400">Tělo požadavku není platný JSON nebo neprošlo validací.</response>
     /// <response code="404">Úkol se zadaným identifikátorem neexistuje.</response>
+    /// <response code="409">Úkol mezitím změnil jiný požadavek; <c>version</c> neodpovídá uložené verzi.</response>
     /// <response code="415">Tělo požadavku není ve formátu JSON (chybí hlavička <c>Content-Type: application/json</c>).</response>
     [HttpPut("{id:guid}")]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status415UnsupportedMediaType)]
     public async Task<ActionResult<TodoItemDto>> Update(
         Guid id,
@@ -153,11 +184,14 @@ public sealed class TodosController : ControllerBase
             return NotFoundTodo(id);
         }
 
+        if (request.Version is { } expectedVersion && expectedVersion != entity.Version)
+        {
+            return ConflictTodo(id, expectedVersion, entity.Version);
+        }
+
         request.ApplyTo(entity, _timeProvider.GetUtcNow());
 
-        return await _repository.UpdateAsync(entity, cancellationToken)
-            ? Ok(entity.ToDto())
-            : NotFoundTodo(id);
+        return await SaveAsync(entity, cancellationToken);
     }
 
     /// <summary>Označí úkol za dokončený.</summary>
@@ -166,9 +200,11 @@ public sealed class TodosController : ControllerBase
     /// <param name="cancellationToken">Token pro zrušení operace.</param>
     /// <response code="200">Úkol po změně stavu.</response>
     /// <response code="404">Úkol se zadaným identifikátorem neexistuje.</response>
+    /// <response code="409">Úkol mezi načtením a uložením změnil jiný požadavek; stačí to zkusit znovu.</response>
     [HttpPost("{id:guid}/complete")]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<TodoItemDto>> Complete(Guid id, CancellationToken cancellationToken)
     {
         var entity = await _repository.GetByIdAsync(id, cancellationToken);
@@ -179,9 +215,7 @@ public sealed class TodosController : ControllerBase
 
         entity.SetCompletionState(isCompleted: true, _timeProvider.GetUtcNow());
 
-        return await _repository.UpdateAsync(entity, cancellationToken)
-            ? Ok(entity.ToDto())
-            : NotFoundTodo(id);
+        return await SaveAsync(entity, cancellationToken);
     }
 
     /// <summary>Smaže úkol.</summary>
@@ -211,6 +245,31 @@ public sealed class TodosController : ControllerBase
     /// </summary>
     private static string? ForLog(string? value) =>
         value?.Replace("\r", " ", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Uloží změněný úkol. Úložiště porovná verzi a zápis atomicky: když úkol mezi načtením
+    /// a uložením změnil jiný požadavek (nebo jiná instance API), vrátí se 409 místo tichého přepsání.
+    /// </summary>
+    private async Task<ActionResult<TodoItemDto>> SaveAsync(TodoItem entity, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _repository.UpdateAsync(entity, cancellationToken)
+                ? Ok(entity.ToDto())
+                : NotFoundTodo(entity.Id);
+        }
+        catch (TodoConcurrencyException exception)
+        {
+            return ConflictTodo(entity.Id, exception.ExpectedVersion, exception.ActualVersion);
+        }
+    }
+
+    /// <summary>Jednotná odpověď 409 ve formátu ProblemDetails.</summary>
+    private ObjectResult ConflictTodo(Guid id, int expectedVersion, int actualVersion) => Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "Úkol se mezitím změnil",
+        detail: $"Úkol s identifikátorem {id} má verzi {actualVersion}, změna vycházela z verze {expectedVersion}. "
+              + "Načtěte úkol znovu a změnu zopakujte.");
 
     /// <summary>Jednotná odpověď 404 ve formátu ProblemDetails.</summary>
     private ObjectResult NotFoundTodo(Guid id) => Problem(

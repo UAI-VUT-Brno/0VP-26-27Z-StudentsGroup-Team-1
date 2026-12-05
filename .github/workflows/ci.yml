@@ -27,6 +27,11 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore UAI.ZeroVP.sln
 
+      - name: Check formatting
+        # Formátování podle .editorconfig (odsazení, BOM, koncový řádek, styl kódu).
+        # Lokálně se opraví příkazem: dotnet format UAI.ZeroVP.sln
+        run: dotnet format UAI.ZeroVP.sln --verify-no-changes --no-restore
+
       - name: Build
         run: dotnet build UAI.ZeroVP.sln --configuration Release --no-restore
 

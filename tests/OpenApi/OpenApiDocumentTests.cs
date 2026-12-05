@@ -24,7 +24,7 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
 {
     /// <summary>Identifikátor, který v úložišti není (ukázková data mají náhodné GUID).</summary>
     private const string MissingId = "00000000-0000-0000-0000-000000000001";
-    
+
     /// <summary>Platné tělo požadavku <c>POST /api/todos/repeat</c>.</summary>
     private const string RepeatBody = "{\"userId\":\"jan.novak\",\"title\":\"Týdenní report\",\"firstDueAtUtc\":\"2026-10-26T09:00:00Z\",\"repeatCount\":3}";
 
@@ -63,14 +63,14 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
     // --- Úplnost -------------------------------------------------------------
 
     [Theory]
-    [InlineData("GET", "/api/todos", "200 400 500")]
-    [InlineData("POST", "/api/todos", "201 400 415 500")]
-    [InlineData("POST", "/api/todos/repeat", "201 400 415 500")]
-    [InlineData("GET", "/api/todos/{id}", "200 404 500")]
-    [InlineData("PUT", "/api/todos/{id}", "200 400 404 415 500")]
-    [InlineData("DELETE", "/api/todos/{id}", "204 404 500")]
-    [InlineData("POST", "/api/todos/{id}/complete", "200 404 500")]
-    [InlineData("GET", "/api/info", "200 500")]
+    [InlineData("GET", "/api/todos", "200 400 429 500")]
+    [InlineData("POST", "/api/todos", "201 400 415 429 500")]
+    [InlineData("POST", "/api/todos/repeat", "201 400 415 429 500")]
+    [InlineData("GET", "/api/todos/{id}", "200 404 429 500")]
+    [InlineData("PUT", "/api/todos/{id}", "200 400 404 409 415 429 500")]
+    [InlineData("DELETE", "/api/todos/{id}", "204 404 429 500")]
+    [InlineData("POST", "/api/todos/{id}/complete", "200 404 409 429 500")]
+    [InlineData("GET", "/api/info", "200 429 500")]
     [InlineData("GET", "/health", "200 503")]
     public async Task Operation_DocumentsAllResponses(string method, string path, string statusCodes)
     {
@@ -366,7 +366,7 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
 
         public Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default) => throw Failure();
 
-        public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) => 
+        public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
             throw Failure();
 
         public Task<bool> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default) => throw Failure();

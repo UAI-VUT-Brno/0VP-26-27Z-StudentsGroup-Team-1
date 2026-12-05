@@ -35,19 +35,20 @@ curl http://localhost:5258/openapi/v1.yaml -o openapi.yaml
 
 | Method | Path | Input | Responses |
 |---|---|---|---|
-| `GET` | `/api/todos` | query `userId` (string, optional), `isCompleted` (boolean, optional); filters can be combined | `200` list of `TodoItemDto`, `400`, `500` |
-| `POST` | `/api/todos` | body `CreateTodoItemRequest` | `201` `TodoItemDto` + `Location` header, `400`, `415`, `500` |
-| `POST` | `/api/todos/repeat` | body `CreateRepeatingTodoItemRequest` | `201` list of `TodoItemDto` + `Location` header of the first occurrence, `400`, `415`, `500` |
-| `GET` | `/api/todos/{id}` | path `id` (uuid) | `200` `TodoItemDto`, `404`, `500` |
-| `PUT` | `/api/todos/{id}` | path `id` (uuid), body `UpdateTodoItemRequest` | `200` `TodoItemDto`, `400`, `404`, `415`, `500` |
-| `DELETE` | `/api/todos/{id}` | path `id` (uuid) | `204` no body, `404`, `500` |
-| `POST` | `/api/todos/{id}/complete` | path `id` (uuid) | `200` `TodoItemDto`, `404`, `500` |
-| `GET` | `/api/info` | – | `200` `InstanceInfoDto`, `500` |
+| `GET` | `/api/todos` | query `userId` (string, optional), `isCompleted` (boolean, optional), `skip` (integer ≥ 0, optional), `take` (integer 1–1000, optional); can be combined | `200` list of `TodoItemDto`, `400`, `429`, `500` |
+| `POST` | `/api/todos` | body `CreateTodoItemRequest` (optional `dueAtUtc`) | `201` `TodoItemDto` + `Location` header, `400`, `415`, `429`, `500` |
+| `POST` | `/api/todos/repeat` | body `CreateRepeatingTodoItemRequest` | `201` list of `TodoItemDto` + `Location` header of the first occurrence, `400`, `415`, `429`, `500` |
+| `GET` | `/api/todos/{id}` | path `id` (uuid) | `200` `TodoItemDto`, `404`, `429`, `500` |
+| `PUT` | `/api/todos/{id}` | path `id` (uuid), body `UpdateTodoItemRequest` (optional `dueAtUtc`, `version`) | `200` `TodoItemDto`, `400`, `404`, `409`, `415`, `429`, `500` |
+| `DELETE` | `/api/todos/{id}` | path `id` (uuid) | `204` no body, `404`, `429`, `500` |
+| `POST` | `/api/todos/{id}/complete` | path `id` (uuid) | `200` `TodoItemDto`, `404`, `409`, `429`, `500` |
+| `GET` | `/api/info` | – | `200` `InstanceInfoDto`, `429`, `500` |
 | `GET` | `/health` | – | `200` / `503` plain text `Healthy`, `Degraded` or `Unhealthy` |
 
 Error responses use `ProblemDetails` (RFC 9457); validation errors use `ValidationProblemDetails`
 with an `errors` object. Errors returned by the controllers have the content type `application/json`,
-the `500` from the exception handler has `application/problem+json`. The document lists exactly these types.
+the `500` from the exception handler and the `429` from the rate limiter have `application/problem+json`.
+The document lists exactly these types.
 
 ## How the document is generated
 

@@ -23,11 +23,20 @@ public interface ITodoRepository
 
     /// <summary>
     /// Uloží několik nových úkolů najednou a vrátí je ve stejném pořadí.
-    /// Uloží se buď všechny, nebo – při chybě – žádný.
+    /// Uloží se buď všechny, nebo – při chybě – žádný. Souběžné čtení nikdy neuvidí jen část dávky.
     /// </summary>
     Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default);
 
-    /// <summary>Přepíše existující úkol. Vrací <c>false</c>, pokud záznam neexistuje.</summary>
+    /// <summary>
+    /// Přepíše existující úkol. Vrací <c>false</c>, pokud záznam neexistuje.
+    /// <para>
+    /// Optimistic concurrency: <see cref="TodoItem.Version"/> v <paramref name="item"/> musí odpovídat
+    /// uložené verzi, jinak metoda vyhodí <see cref="TodoConcurrencyException"/> a nic nezmění.
+    /// Po úspěchu se verze zvýší o jedna – v úložišti i v <paramref name="item"/>.
+    /// Porovnání a zápis proběhnou atomicky, takže se dvě souběžné změny nepřepíšou.
+    /// </para>
+    /// </summary>
+    /// <exception cref="TodoConcurrencyException">Úkol mezitím změnil někdo jiný.</exception>
     Task<bool> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default);
 
     /// <summary>Smaže úkol. Vrací <c>false</c>, pokud záznam neexistuje.</summary>

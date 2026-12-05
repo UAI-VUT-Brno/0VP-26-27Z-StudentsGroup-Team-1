@@ -1,5 +1,4 @@
-﻿using System.Collections.Concurrent;
-using UAI.ZeroVP.Data.Abstractions;
+﻿using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.DTO;
 
@@ -13,13 +12,17 @@ namespace UAI.ZeroVP.Data.InMemory;
 /// a každá replika kontejneru má vlastní, na ostatních nezávislou sadu dat.
 /// </para>
 /// <para>
-/// <see cref="ConcurrentDictionary{TKey,TValue}"/> zajišťuje bezpečný souběžný přístup –
-/// webový server obsluhuje požadavky ve více vláknech současně.
+/// Webový server obsluhuje požadavky ve více vláknech současně. Všechny operace proto
+/// běží pod jedním zámkem: samotný <c>ConcurrentDictionary</c> by nestačil, protože
+/// dávka (<see cref="AddRangeAsync"/>) i porovnání verze se zápisem (<see cref="UpdateAsync"/>)
+/// jsou víc kroků, které musí proběhnout jako celek. Operace jsou krátké a bez čekání na I/O,
+/// takže zámek propustnost znatelně nesníží.
 /// </para>
 /// </summary>
 public sealed class InMemoryTodoRepository : ITodoRepository
 {
-    private readonly ConcurrentDictionary<Guid, TodoItem> _items = new();
+    private readonly Dictionary<Guid, TodoItem> _items = new();
+    private readonly Lock _gate = new();
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
@@ -56,14 +59,18 @@ public sealed class InMemoryTodoRepository : ITodoRepository
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        IReadOnlyList<TodoItem> result = _items.Values
-            .Where(item => (userId is null || string.Equals(item.UserId, userId, StringComparison.Ordinal)) && (isCompleted is null || item.IsCompleted == isCompleted))
-            .OrderByDescending(item => item.Priority)
-            .ThenBy(item => item.CreatedAtUtc)
-            .Select(item => item.Clone())
-            .ToList();
+        lock (_gate)
+        {
+            IReadOnlyList<TodoItem> result = _items.Values
+                .Where(item => userId is null || string.Equals(item.UserId, userId, StringComparison.Ordinal))
+                .Where(item => isCompleted is null || item.IsCompleted == isCompleted)
+                .OrderByDescending(item => item.Priority)
+                .ThenBy(item => item.CreatedAtUtc)
+                .Select(item => item.Clone())
+                .ToList();
 
-        return Task.FromResult(result);
+            return Task.FromResult(result);
+        }
     }
 
     /// <inheritdoc />
@@ -71,7 +78,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        return Task.FromResult(_items.TryGetValue(id, out var item) ? item.Clone() : null);
+        lock (_gate)
+        {
+            return Task.FromResult(_items.TryGetValue(id, out var item) ? item.Clone() : null);
+        }
     }
 
     /// <inheritdoc />
@@ -81,21 +91,25 @@ public sealed class InMemoryTodoRepository : ITodoRepository
         cancellationToken.ThrowIfCancellationRequested();
 
         var stored = item.Clone();
-        if (!_items.TryAdd(stored.Id, stored))
+
+        lock (_gate)
         {
-            throw new InvalidOperationException($"Úkol s identifikátorem {stored.Id} již existuje.");
+            if (!_items.TryAdd(stored.Id, stored))
+            {
+                throw new InvalidOperationException($"Úkol s identifikátorem {stored.Id} již existuje.");
+            }
         }
 
         return Task.FromResult(stored.Clone());
     }
 
-       /// <inheritdoc />
+    /// <inheritdoc />
     public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(items);
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Kopie a kontroly se udělají předem, aby chybná dávka neuložila nic.
+        // Kopie a kontroly vstupu se udělají předem, mimo zámek.
         var batch = items
             .Select(item => item?.Clone() ?? throw new ArgumentException("Dávka nesmí obsahovat null.", nameof(items)))
             .ToList();
@@ -105,49 +119,56 @@ public sealed class InMemoryTodoRepository : ITodoRepository
             throw new InvalidOperationException("Dávka obsahuje více úkolů se stejným identifikátorem.");
         }
 
-        var added = new List<TodoItem>(batch.Count);
-        foreach (var stored in batch)
+        lock (_gate)
         {
-            if (!_items.TryAdd(stored.Id, stored))
+            // Všechno, nebo nic: nejdřív se ověří celá dávka, teprve pak se zapisuje.
+            // Pod zámkem nikdo jiný nečte, takže dávku uvidí buď celou, nebo vůbec.
+            var existing = batch.FirstOrDefault(item => _items.ContainsKey(item.Id));
+            if (existing is not null)
             {
-                // Všechno, nebo nic: úkoly z této dávky, které už se uložily, se zase odeberou.
-                foreach (var item in added)
-                {
-                    _items.TryRemove(item.Id, out _);
-                }
-
-                throw new InvalidOperationException($"Úkol s identifikátorem {stored.Id} již existuje.");
+                throw new InvalidOperationException($"Úkol s identifikátorem {existing.Id} již existuje.");
             }
 
-            added.Add(stored);
+            foreach (var stored in batch)
+            {
+                _items.Add(stored.Id, stored);
+            }
         }
 
-        IReadOnlyList<TodoItem> result = added.Select(item => item.Clone()).ToList();
+        IReadOnlyList<TodoItem> result = batch.Select(item => item.Clone()).ToList();
 
         return Task.FromResult(result);
     }
-    
+
     /// <inheritdoc />
     public Task<bool> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(item);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var replacement = item.Clone();
-
-        // TryUpdate porovná uloženou instanci s tou, kterou jsme právě přečetli.
-        // Když ji mezitím vyměnilo jiné vlákno, porovnání selže a čte se znovu.
-        // Bez toho cyklu by souběžný zápis vrátil false, tedy 404 "úkol nenalezen",
-        // přestože úkol existuje. Vyhrává poslední zapisující.
-        while (_items.TryGetValue(item.Id, out var existing))
+        lock (_gate)
         {
-            if (_items.TryUpdate(item.Id, replacement, existing))
+            if (!_items.TryGetValue(item.Id, out var existing))
             {
-                return Task.FromResult(true);
+                return Task.FromResult(false);
             }
+
+            // Optimistic concurrency: změna musí vycházet z právě uložené verze.
+            // Jinak by tiše přepsala změnu, kterou mezitím uložil jiný požadavek.
+            if (existing.Version != item.Version)
+            {
+                throw new TodoConcurrencyException(item.Id, item.Version, existing.Version);
+            }
+
+            var replacement = item.Clone();
+            replacement.Version = existing.Version + 1;
+            _items[item.Id] = replacement;
+
+            // Volající drží dál svou instanci; s novou verzí může pokračovat další změnou.
+            item.Version = replacement.Version;
         }
 
-        return Task.FromResult(false);
+        return Task.FromResult(true);
     }
 
     /// <inheritdoc />
@@ -155,7 +176,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        return Task.FromResult(_items.TryRemove(id, out _));
+        lock (_gate)
+        {
+            return Task.FromResult(_items.Remove(id));
+        }
     }
 
     /// <inheritdoc />
@@ -163,7 +187,10 @@ public sealed class InMemoryTodoRepository : ITodoRepository
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        return Task.FromResult(_items.Count);
+        lock (_gate)
+        {
+            return Task.FromResult(_items.Count);
+        }
     }
 
     /// <summary>Uživatel, kterému patří ukázkové úkoly.</summary>

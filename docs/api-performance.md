@@ -10,6 +10,10 @@ also when several users use the API at the same time.
 - Automated load tests enforce the limit for every endpoint with 50 concurrent users.
   They are opt-in, because their results depend on the machine and its current load.
 - The running API logs a `Warning` for every request that exceeds the limit.
+- The load tests originally ran over in-memory storage. Over the default JSON file storage, write endpoints
+  exceeded the limit (p99 530–610 ms). Keeping a snapshot of the file instead of reading it on every
+  operation brought writes to p99 120–190 ms and halved read times
+  (see [JSON file storage under load](#json-file-storage-under-load)).
 - Profiling showed that synchronous log writing was the main source of latency spikes.
   Writing logs asynchronously reduced the median response time by 14–29 % and the 95th percentile 3–5×.
   After the change the slowest measured request took 87 ms.
@@ -27,7 +31,7 @@ The tests live in `tests/Performance/`:
 | `EndpointStatistics.cs` | Computes median (p50), 95th and 99th percentile (p95, p99) and maximum per endpoint |
 | `PerformanceCollection.cs` | Runs the performance tests on their own, not in parallel with other tests |
 | `PerformanceFactAttribute.cs` | Skips the tests unless `RUN_PERFORMANCE_TESTS=true` is set |
-| `PerformanceApiFactory.cs` | Starts the API for the tests and redirects its log files to a temp directory |
+| `PerformanceApiFactory.cs` | Starts the API for the tests over the default JSON file storage (its own temp file), redirects its log files to a temp directory and turns rate limiting off |
 
 The API is started in-process with `WebApplicationFactory` (package `Microsoft.AspNetCore.Mvc.Testing`).
 **50 virtual users** run at the same time, and each of them repeats a scenario **20 times**:
@@ -172,6 +176,55 @@ This was checked explicitly:
 - The queue holds 10 000 events by default. When it is full, new events are dropped instead of slowing requests down.
 - Log lines appear in the file a few milliseconds later than with synchronous sinks.
 
+## JSON file storage under load
+
+### Problem
+
+The load tests used to clear `Todo:Storage:FilePath`, so they measured in-memory storage instead of the
+JSON file the API uses by default and in Docker. Once they ran over the file, the write scenario failed:
+
+| Endpoint | p50 | p99 |
+|---|---|---|
+| `POST /api/todos` | 435 ms | 530 ms |
+| `PUT /api/todos/{id}` | 475 ms | 610 ms |
+| `POST /api/todos/{id}/complete` | 478 ms | 589 ms |
+| `DELETE /api/todos/{id}` | 454 ms | 571 ms |
+
+Reads stayed well within the limit (p99 30–40 ms).
+
+### Cause
+
+All operations of an instance queue for one lock, so with 50 users a request waits for about 50 others.
+Profiling one operation showed that writing the file takes about 1 ms, but **opening a freshly written file
+takes 5–10 ms**: the antivirus (Microsoft Defender) scans it. Every operation read the file again, so every
+operation after a write paid for the scan. `PUT` and `complete` pay twice, because they read the task and
+then update it.
+
+An attempt to mark every write in the lock file made it worse: writing the lock file triggers the same
+scan (about 11 ms per write).
+
+### Change
+
+The repository keeps the tasks from its last read or write together with the file's last-write time and size,
+and reads the file only when they changed (another instance wrote, or someone edited the file).
+Details and the correctness conditions are in [persistence.md](persistence.md#snapshot).
+
+### Effect
+
+Same machine, Release, 50 users × 20 iterations, two runs:
+
+| Endpoint | p99 before | p99 after |
+|---|---|---|
+| `GET /api/todos` | 34 ms | 20–28 ms |
+| `GET /health` (now also checks the storage) | 40 ms | 20–25 ms |
+| `POST /api/todos` | 530 ms | 123–159 ms |
+| `PUT /api/todos/{id}` | 610 ms | 145–192 ms |
+| `POST /api/todos/{id}/complete` | 589 ms | 183–184 ms |
+| `DELETE /api/todos/{id}` | 571 ms | 128–146 ms |
+
+Writes over a shared file remain an order of magnitude slower than in memory, because every write
+rewrites the whole file under one lock. That is the limit of this storage, not of the API.
+
 ## Considered and not changed
 
 - **Caching data in `GET /api/info`.** The endpoint reads the assembly version and process start time
@@ -183,6 +236,8 @@ This was checked explicitly:
 ## Limitations
 
 - The automated tests run the API in-process. Network latency and the Docker network are not included.
+- The JSON storage results depend strongly on the file system and the antivirus. On Linux in Docker the
+  scan cost does not apply; on a Windows laptop the write margin to the limit is about 2.5×.
 - The test client and the API run on the same machine and compete for the CPU.
 - Results depend on the hardware. The numbers above come from a single developer laptop.
 - Container CPU limits (for example `docker run --cpus`) were not measured. With strong limits,

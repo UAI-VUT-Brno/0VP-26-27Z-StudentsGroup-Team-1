@@ -1,5 +1,7 @@
 ﻿using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
+using UAI.ZeroVP.DTO.Json;
 
 namespace UAI.ZeroVP.DTO;
 
@@ -33,4 +35,21 @@ public sealed record UpdateTodoItemRequest
     /// <summary>Příznak dokončení úkolu. Výchozí hodnota je <c>false</c>.</summary>
     [DefaultValue(false)]
     public bool IsCompleted { get; init; }
+
+    /// <summary>
+    /// Termín splnění ve formátu ISO 8601. Hodnota bez časové zóny se bere jako UTC.
+    /// Jde o úplnou aktualizaci: vynechání nebo <c>null</c> termín smaže.
+    /// </summary>
+    /// <example>2026-10-26T09:00:00Z</example>
+    [JsonConverter(typeof(AssumeUtcDateTimeOffsetConverter))]
+    public DateTimeOffset? DueAtUtc { get; init; }
+
+    /// <summary>
+    /// Verze úkolu, kterou klient naposledy načetl (pole <c>version</c> v odpovědi).
+    /// Když se neshoduje s uloženou verzí, úkol mezitím změnil někdo jiný a API vrátí
+    /// <c>409 Conflict</c> místo toho, aby jeho změnu přepsalo. Vynechání = bez kontroly.
+    /// </summary>
+    /// <example>3</example>
+    [Range(0, int.MaxValue, ErrorMessage = "Verze nesmí být záporná.")]
+    public int? Version { get; init; }
 }

@@ -12,7 +12,7 @@ You are the **Release & PR** agent of the `/issue-to-pr` workflow for the UAI.Ze
 You receive:
 - the issue number and issue title;
 - the branch and the base branch;
-- the paths to `issue.json`, `plan.md` and `run.md`;
+- the paths to `issue.json`, `plan.md` and `run.md`; `run.md` has the `## Review` section with the path to the last review;
 - the folder `.claude/skills/issue-to-pr/`.
 
 ## Read first
@@ -37,7 +37,7 @@ You receive:
 5. **PR.**
    - Run `gh pr create --base <base> --head <branch> --title "<title>" --body-file .issue-to-pr/<n>/pr-body.md`.
    - Build the title as `prompts/pr-body.md` describes.
-   - Add `--draft` when `run.md` says verification `failed`.
+   - Add `--draft` when `run.md` says verification `failed`, or when the review `status` under `## Review` is not `passed`.
 
 ## Limits
 

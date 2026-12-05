@@ -30,17 +30,23 @@ public sealed class ApiResponseTimeTests : IClassFixture<PerformanceApiFactory>
     private readonly HttpClient _client;
     private readonly ITestOutputHelper _output;
     private readonly double _responseTimeBudgetMs;
+    private readonly string _todoFilePath;
+
     public ApiResponseTimeTests(PerformanceApiFactory factory, ITestOutputHelper output)
     {
         _client = factory.CreateClient();
+        _todoFilePath = factory.TodoFilePath;
         _output = output;
         _responseTimeBudgetMs = factory.Services.GetRequiredService<IConfiguration>().GetValue<double>("Performance:ResponseTimeBudgetMs");
     }
-    
+
     [PerformanceFact]
     public async Task ReadEndpoints_UnderConcurrentLoad_StayWithinBudget()
     {
         var id = await GetAnyTodoIdAsync();
+
+        // Měří se výchozí úložiště (soubor JSON), ne paměť: první čtení soubor založilo.
+        Assert.True(File.Exists(_todoFilePath), $"Zátěžový test neběží nad souborem {_todoFilePath}.");
 
         var samples = await RunWithWarmUpAsync(client => ReadScenarioAsync(client, id));
 
@@ -79,7 +85,7 @@ public sealed class ApiResponseTimeTests : IClassFixture<PerformanceApiFactory>
     }
 
     // --- Pomocné metody ------------------------------------------------------
-    
+
     /// <summary>
     /// Scénář nejdřív jednou proběhne „naprázdno“ se všemi uživateli najednou. Tím se zkompiluje
     /// kód (JIT) a thread pool naroste na potřebný počet vláken ještě před měřením.
@@ -101,7 +107,7 @@ public sealed class ApiResponseTimeTests : IClassFixture<PerformanceApiFactory>
         return items[0].Id;
     }
 
-        private void AssertWithinBudget(IReadOnlyList<RequestSample> samples)
+    private void AssertWithinBudget(IReadOnlyList<RequestSample> samples)
     {
         var statistics = EndpointStatistics.From(samples);
 

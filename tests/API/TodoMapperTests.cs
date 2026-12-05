@@ -95,7 +95,7 @@ public sealed class TodoMapperTests
 
         Assert.Null(request.ToEntity(Now).DueAtUtc);
     }
-    
+
     [Fact]
     public void ToEntity_EachCallGeneratesDifferentId()
     {

@@ -108,7 +108,41 @@ It runs `dotnet test --configuration Release`, repairs failures and reruns, up t
 
 Copy these values to `run.md` under a `## Verification` heading. Log `verify | <status>, <repair_cycles> repair cycles`.
 
-## Stage 7 and 8 – Docs sync and release
+## Stage 7 – Review
+
+An independent, read-only review of the whole change against the issue, before anything is pushed. Tests prove that the code builds and that the written tests pass; the review checks what tests do not: acceptance criteria that were narrowed or missed, architecture rules, weak or missing tests, unsafe logging and documentation gaps.
+
+Set `review_cycle` to 1, then:
+
+1. **Diff.** Run `git diff <base>...HEAD`. Save the output to `.issue-to-pr/<n>/review-<review_cycle>.patch` with the Write tool.
+2. **Review.** Delegate to the subagent **`issue-to-pr:reviewer`**. Give it:
+   - the issue number and the paths `.issue-to-pr/<n>/issue.json`, `.issue-to-pr/<n>/plan.md` and `.issue-to-pr/<n>/run.md`,
+   - the path to the patch from step 1,
+   - the pack folder.
+
+   It is read-only (Read, Grep, Glob) and returns the review as its final message. Save that message to `.issue-to-pr/<n>/review-<review_cycle>.md`.
+3. **Decide.** Read the `Blocking findings:` and `Other findings:` lines at the end of the review (see *Verdict* in `prompts/review-csharp.md`). Critical and High findings are blocking.
+   - `0` → the review passed. Go to step 5.
+   - more than `0` and `review_cycle` < **3** → go to step 4.
+   - more than `0` and `review_cycle` = 3 → stop repairing. Go to step 5; the PR will be a draft.
+   - The line is missing → treat the review as failed to run: log `review | no verdict`, and go to step 5 with `status: not completed`.
+4. **Repair.**
+   - Delegate to **`issue-to-pr:implementer`** in *review-fix mode*: give it the issue number, the paths `issue.json`, `plan.md` and `.issue-to-pr/<n>/review-<review_cycle>.md`, and the pack folder. It fixes only the blocking findings and commits.
+   - Delegate to **`issue-to-pr:qa`** again with the attempt ceiling **2**. Replace the values under `## Verification` in `run.md` with its new result, and keep `first_attempt_passed` from Stage 6.
+   - Increase `review_cycle` by 1 and go back to step 1.
+5. **Record.** Add a `## Review` heading to `run.md` with:
+   - `status`: `passed`, `blocking findings remain` or `not completed`;
+   - `review_cycles`: the final `review_cycle`;
+   - `repair_cycles`: `review_cycle` − 1;
+   - `blocking_findings`: the count from the last review;
+   - `other_findings`: the number of Medium and Low findings in the last review;
+   - `last_review`: the path to the last `review-<k>.md`.
+
+Log `review | <status>, <review_cycles> review cycles`.
+
+The review is advisory for people, not a merge decision: a PR with a passed review still needs a human approval.
+
+## Stage 8 and 9 – Docs sync and release
 
 Delegate to the subagent **`issue-to-pr:release`**. Give it:
 - the issue number, branch, base branch and issue title,
@@ -121,11 +155,11 @@ It:
 3. pushes the branch;
 4. opens the PR against `<base>`.
 
-If verification **failed**, it opens the PR as a **draft** with the failure report, so the result stays visible. It returns the PR URL.
+If verification **failed**, or the review status is not `passed`, it opens the PR as a **draft** with the failure report or the open findings, so the result stays visible. It returns the PR URL.
 
 Log `release | <PR URL>`.
 
-## Stage 9 – Final summary
+## Stage 10 – Final summary
 
 End the run with this message, and nothing else:
 
@@ -135,6 +169,7 @@ Issue:     #<n> <title>
 Branch:    <branch>  →  <base>
 Commits:   <count>
 Tests:     <passed>/<total> passed (first attempt: <yes|no>, repair cycles: <k>)
+Review:    <passed | blocking findings remain | not completed> (review cycles: <r>, blocking findings: <b>)
 PR:        <URL> (<ready | draft>)
 Run log:   .issue-to-pr/<n>/run.md
 ```
@@ -148,7 +183,8 @@ Run log:   .issue-to-pr/<n>/run.md
 | Issue missing or closed | 2 | stop, nothing changed |
 | Issue not implementable | 3 | stop, no branch |
 | Branch already exists | 4 | stop, no branch |
-| Tests still failing after 4 attempts | 6 | continue to release as a **draft** PR |
-| Push or PR creation fails | 8 | stop, report the error, keep the local branch |
+| Tests still failing after 4 attempts | 6 | continue to review, then release as a **draft** PR |
+| Blocking review findings after 3 review cycles, or no verdict | 7 | continue to release as a **draft** PR with the open findings |
+| Push or PR creation fails | 9 | stop, report the error, keep the local branch |
 
 When you stop, print `/issue-to-pr #<n> stopped at stage <k>: <reason>` and log the same line to `run.md` if it exists.

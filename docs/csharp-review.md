@@ -132,11 +132,13 @@ Existing CI and Security checks remain independent of the AI reviewer.
 - The checked-out source and test context represents the base revision.
   Proposed changes are supplied through the pull request diff.
 - Issue requirements and actual test execution results are not supplied
-  to the reviewer by the current workflow.
+  to the reviewer by this workflow. Inside `/issue-to-pr` (Stage 7) the
+  reviewer receives both.
 - AI-generated findings may be incomplete or incorrect.
-- The reviewer does not automatically repair identified problems.
-- The existing issue-to-PR orchestrator does not automatically invoke
-  the new reviewer agent.
+- In this workflow the reviewer does not repair identified problems.
+  Inside `/issue-to-pr` its blocking findings are repaired by the
+  implementer agent before the pull request is opened
+  (see [issue-to-pr.md](issue-to-pr.md#workflow)).
 
 The existing CI workflow remains responsible for executing the automated
 test suite.

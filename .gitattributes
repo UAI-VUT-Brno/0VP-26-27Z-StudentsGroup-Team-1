@@ -1,6 +1,11 @@
+# Textové soubory se v repozitáři ukládají s LF; při checkoutu dostane každá platforma své konce řádků.
+* text=auto
+
 # Shellové skripty musí mít LF i po checkoutu na Windows.
 *.sh text eol=lf
 docs/report/issue-to-pr-report.pdf binary
 
 # Záznamy a přepisy běhů benchmarku – v diffech a statistikách jazyků je skryjeme.
 docs/benchmark/runs/** linguist-generated=true
+*.png binary
+*.pdf binary
