@@ -32,8 +32,8 @@ Follow the repository's `.editorconfig` and existing C# style rules.
   parameters and local variables.
 - Write code comments, XML documentation and validation messages in Czech.
 - Write repository documentation and MCP tool descriptions in English.
-- Use UTF-8 with BOM, CRLF line endings and four-space indentation for
-  C# source files.
+- Use UTF-8 with BOM and four-space indentation for C# source files.
+  Line endings are normalized by git (`.gitattributes`).
 - Prefer sealed classes and records unless inheritance is intended.
 - Use sealed records with init properties for DTOs.
 - Respect nullable reference types and resolve warnings rather than

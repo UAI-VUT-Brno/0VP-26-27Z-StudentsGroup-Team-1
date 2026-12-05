@@ -3,9 +3,11 @@
 # na Windows zdrojový kód systémovou ANSI kódovou stránkou a diakritika se rozbije.
 root = true
 
+# Konce řádků tu záměrně nejsou: řeší je git (.gitattributes). V repozitáři je LF,
+# na Windows se soubory vybalí s CRLF, na Linuxu (CI) s LF. Kdyby je .editorconfig
+# vynucoval, "dotnet format --verify-no-changes" by na jedné z platforem vždy selhal.
 [*]
 charset = utf-8
-end_of_line = crlf
 insert_final_newline = true
 indent_style = space
 indent_size = 4

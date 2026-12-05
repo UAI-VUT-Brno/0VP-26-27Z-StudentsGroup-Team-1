@@ -6,7 +6,7 @@ These rules ground the `/issue-to-pr` agents in how this repository actually wor
 |---|---|
 | [architecture.md](architecture.md) | DTO → Data → API layering, where code belongs, repository changes, API conventions, configuration, MCP |
 | [concurrency.md](concurrency.md) | optimistic concurrency with `version` and `409 Conflict` |
-| [csharp-style.md](csharp-style.md) | encoding (UTF-8 BOM, CRLF), language of comments and messages, C# conventions, build warnings |
+| [csharp-style.md](csharp-style.md) | encoding (UTF-8 BOM; line endings via git), language of comments and messages, C# conventions, build warnings |
 | [testing.md](testing.md) | test layout, naming, what every change must test, what a test fix must never do |
 | [repository.md](repository.md) | branches, commit types and scopes, every commit builds, docs to update, PR format |
 

@@ -5,7 +5,7 @@
 `.editorconfig` is the source of truth. For every `.cs` file you create or change:
 
 - **UTF-8 with BOM.** Without the BOM, the compiler on Windows reads the file in the ANSI code page and breaks Czech characters.
-- **CRLF line endings**, 4-space indentation, a final newline and no trailing whitespace.
+- 4-space indentation, a final newline and no trailing whitespace. Line endings are handled by git (`.gitattributes`: LF in the repository, CRLF in a Windows checkout); do not convert them by hand.
 - One public type per file. The file name equals the type name.
 - File-scoped namespaces that match the folder: `UAI.ZeroVP.Data.JsonFile`, `UAI.ZeroVP.Tests.API`.
 
