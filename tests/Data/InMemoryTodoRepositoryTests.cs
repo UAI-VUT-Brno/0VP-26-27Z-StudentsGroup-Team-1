@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.Time.Testing;
+using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.DTO;
@@ -24,16 +25,16 @@ public sealed class InMemoryTodoRepositoryTests
         DateTimeOffset? createdAtUtc = null,
         DateTimeOffset? dueAtUtc = null,
         string? userId = null) => new()
-    {
-        Id = Guid.NewGuid(),
-        UserId = userId,
-        Title = title,
-        Priority = priority,
-        IsCompleted = isCompleted,
-        DueAtUtc = dueAtUtc,
-        CreatedAtUtc = createdAtUtc ?? Now,
-        UpdatedAtUtc = createdAtUtc ?? Now
-    };
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Title = title,
+            Priority = priority,
+            IsCompleted = isCompleted,
+            DueAtUtc = dueAtUtc,
+            CreatedAtUtc = createdAtUtc ?? Now,
+            UpdatedAtUtc = createdAtUtc ?? Now
+        };
 
     // --- Ukázková data ------------------------------------------------------
 
@@ -178,7 +179,7 @@ public sealed class InMemoryTodoRepositoryTests
 
         await Assert.ThrowsAsync<ArgumentNullException>(() => repository.AddAsync(null!));
     }
-    
+
     // --- Přidání více úkolů najednou ----------------------------------------
 
     [Fact]
@@ -340,57 +341,57 @@ public sealed class InMemoryTodoRepositoryTests
         Assert.Equal(isCompleted, item.IsCompleted);
     }
 
-[Fact]
-public async Task GetAllAsync_UserFilter_ReturnsOnlyMatchingUser()
-{
-    var repository = CreateEmptyRepository();
-    await repository.AddAsync(CreateItem("Alice", userId: "alice"));
-    await repository.AddAsync(CreateItem("Bob", userId: "bob"));
+    [Fact]
+    public async Task GetAllAsync_UserFilter_ReturnsOnlyMatchingUser()
+    {
+        var repository = CreateEmptyRepository();
+        await repository.AddAsync(CreateItem("Alice", userId: "alice"));
+        await repository.AddAsync(CreateItem("Bob", userId: "bob"));
 
-    var items = await repository.GetAllAsync(userId: "alice");
+        var items = await repository.GetAllAsync(userId: "alice");
 
-    var item = Assert.Single(items);
-    Assert.Equal("Alice", item.Title);
-    Assert.Equal("alice", item.UserId);
-}
+        var item = Assert.Single(items);
+        Assert.Equal("Alice", item.Title);
+        Assert.Equal("alice", item.UserId);
+    }
 
-[Fact]
-public async Task GetAllAsync_UserAndCompletionFilters_ReturnOnlyMatchingItems()
-{
-    var repository = CreateEmptyRepository();
-    await repository.AddAsync(CreateItem("Alice hotovo", isCompleted: true, userId: "alice"));
-    await repository.AddAsync(CreateItem("Alice rozdělané", isCompleted: false, userId: "alice"));
-    await repository.AddAsync(CreateItem("Bob rozdělané", isCompleted: false, userId: "bob"));
+    [Fact]
+    public async Task GetAllAsync_UserAndCompletionFilters_ReturnOnlyMatchingItems()
+    {
+        var repository = CreateEmptyRepository();
+        await repository.AddAsync(CreateItem("Alice hotovo", isCompleted: true, userId: "alice"));
+        await repository.AddAsync(CreateItem("Alice rozdělané", isCompleted: false, userId: "alice"));
+        await repository.AddAsync(CreateItem("Bob rozdělané", isCompleted: false, userId: "bob"));
 
-    var items = await repository.GetAllAsync(userId: "alice", isCompleted: false);
+        var items = await repository.GetAllAsync(userId: "alice", isCompleted: false);
 
-    var item = Assert.Single(items);
-    Assert.Equal("Alice rozdělané", item.Title);
-    Assert.Equal("alice", item.UserId);
-    Assert.False(item.IsCompleted);
-}
+        var item = Assert.Single(items);
+        Assert.Equal("Alice rozdělané", item.Title);
+        Assert.Equal("alice", item.UserId);
+        Assert.False(item.IsCompleted);
+    }
 
-[Fact]
-public async Task GetAllAsync_UnknownUser_ReturnsEmptyList()
-{
-    var repository = CreateEmptyRepository();
-    await repository.AddAsync(CreateItem("Alice", userId: "alice"));
+    [Fact]
+    public async Task GetAllAsync_UnknownUser_ReturnsEmptyList()
+    {
+        var repository = CreateEmptyRepository();
+        await repository.AddAsync(CreateItem("Alice", userId: "alice"));
 
-    var items = await repository.GetAllAsync(userId: "nobody");
+        var items = await repository.GetAllAsync(userId: "nobody");
 
-    Assert.Empty(items);
-}
+        Assert.Empty(items);
+    }
 
-[Fact]
-public async Task GetAllAsync_UserFilter_IsCaseSensitive()
-{
-    var repository = CreateEmptyRepository();
-    await repository.AddAsync(CreateItem("Alice", userId: "alice"));
+    [Fact]
+    public async Task GetAllAsync_UserFilter_IsCaseSensitive()
+    {
+        var repository = CreateEmptyRepository();
+        await repository.AddAsync(CreateItem("Alice", userId: "alice"));
 
-    var items = await repository.GetAllAsync(userId: "Alice");
+        var items = await repository.GetAllAsync(userId: "Alice");
 
-    Assert.Empty(items);
-}
+        Assert.Empty(items);
+    }
 
     [Fact]
     public async Task GetAllAsync_SortsByPriorityDescendingThenByCreationTime()
@@ -473,22 +474,104 @@ public async Task GetAllAsync_UserFilter_IsCaseSensitive()
     }
 
     [Fact]
-    public async Task UpdateAsync_ConcurrentUpdatesOfSameItem_AllSucceed()
+    public async Task UpdateAsync_ConcurrentUpdatesFromSameVersion_ExactlyOneWinsOthersConflict()
     {
-        // Souběžné zápisy nesmí vracet false (v API by to byla falešná 404) –
-        // to hlídá cyklus kolem TryUpdate. Souběh nejde vynutit, test ho jen hodně zvýhodní.
+        // Všechny změny vycházejí ze stejné načtené verze. Uložit se smí jen jedna,
+        // ostatní dostanou konflikt – jinak by se změny tiše přepisovaly (lost update).
+        // Žádná nesmí vrátit false: v API by to byla falešná 404.
         var repository = CreateEmptyRepository();
         var item = CreateItem();
         await repository.AddAsync(item);
 
-        var results = await Task.WhenAll(Enumerable.Range(0, 1000).Select(i => Task.Run(() =>
+        var outcomes = await Task.WhenAll(Enumerable.Range(0, 1000).Select(i => Task.Run(async () =>
         {
             var copy = item.Clone();
             copy.Title = $"Verze {i}";
-            return repository.UpdateAsync(copy);
+            try
+            {
+                return await repository.UpdateAsync(copy) ? "updated" : "not found";
+            }
+            catch (TodoConcurrencyException)
+            {
+                return "conflict";
+            }
         })));
 
-        Assert.All(results, Assert.True);
+        Assert.Equal(1, outcomes.Count(outcome => outcome == "updated"));
+        Assert.Equal(999, outcomes.Count(outcome => outcome == "conflict"));
+        Assert.Equal(1, (await repository.GetByIdAsync(item.Id))!.Version);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_Success_IncrementsVersionInStoreAndInInput()
+    {
+        var repository = CreateEmptyRepository();
+        var item = CreateItem();
+        await repository.AddAsync(item);
+
+        Assert.True(await repository.UpdateAsync(item));
+        Assert.True(await repository.UpdateAsync(item));
+
+        Assert.Equal(2, item.Version);
+        Assert.Equal(2, (await repository.GetByIdAsync(item.Id))!.Version);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_StaleVersion_ThrowsAndKeepsStoredItem()
+    {
+        var repository = CreateEmptyRepository();
+        var item = CreateItem("Původní");
+        await repository.AddAsync(item);
+        var stale = item.Clone();
+
+        item.Title = "První změna";
+        await repository.UpdateAsync(item);
+
+        stale.Title = "Změna ze staré verze";
+        var exception = await Assert.ThrowsAsync<TodoConcurrencyException>(() => repository.UpdateAsync(stale));
+
+        Assert.Equal(0, exception.ExpectedVersion);
+        Assert.Equal(1, exception.ActualVersion);
+        Assert.Equal("První změna", (await repository.GetByIdAsync(item.Id))!.Title);
+    }
+
+    // --- Dávka a souběžné čtení ---------------------------------------------
+
+    [Fact]
+    public async Task AddRangeAsync_ConcurrentReaders_NeverSeePartOfBatch()
+    {
+        // Výtka z review: dávka se dřív vkládala po jednom a čtení mohlo vidět jen její část.
+        // Každá dávka má vlastního uživatele; čtenář musí vidět buď všech 50 úkolů, nebo žádný.
+        const int BatchCount = 200;
+        const int BatchSize = 50;
+        var repository = CreateEmptyRepository();
+        var partialSeen = 0;
+
+        var writer = Task.Run(async () =>
+        {
+            for (var batch = 0; batch < BatchCount; batch++)
+            {
+                var userId = $"batch-{batch}";
+                await repository.AddRangeAsync(Enumerable.Range(0, BatchSize).Select(_ => CreateItem(userId: userId)));
+            }
+        });
+
+        var reader = Task.Run(async () =>
+        {
+            while (!writer.IsCompleted)
+            {
+                var counts = (await repository.GetAllAsync()).GroupBy(item => item.UserId).Select(group => group.Count());
+                if (counts.Any(count => count != BatchSize))
+                {
+                    Interlocked.Increment(ref partialSeen);
+                }
+            }
+        });
+
+        await Task.WhenAll(writer, reader);
+
+        Assert.Equal(0, partialSeen);
+        Assert.Equal(BatchCount * BatchSize, await repository.CountAsync());
     }
 
     // --- Mazání a počet -----------------------------------------------------

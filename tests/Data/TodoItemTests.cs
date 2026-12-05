@@ -23,7 +23,8 @@ public sealed class TodoItemTests
         DueAtUtc = CreatedAt.AddDays(7),
         CreatedAtUtc = CreatedAt,
         CompletedAtUtc = CreatedAt.AddHours(2),
-        UpdatedAtUtc = CreatedAt.AddHours(3)
+        UpdatedAtUtc = CreatedAt.AddHours(3),
+        Version = 7
     };
 
     [Fact]

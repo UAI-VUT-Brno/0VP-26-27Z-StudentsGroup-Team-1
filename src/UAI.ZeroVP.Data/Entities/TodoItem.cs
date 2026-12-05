@@ -43,6 +43,13 @@ public sealed class TodoItem
     public DateTimeOffset UpdatedAtUtc { get; set; }
 
     /// <summary>
+    /// Verze záznamu pro optimistic concurrency. Nový úkol má 0, každé úspěšné
+    /// <see cref="Abstractions.ITodoRepository.UpdateAsync"/> ji zvýší o jedna.
+    /// Úkoly ze souboru uloženého před zavedením verzí mají 0.
+    /// </summary>
+    public int Version { get; set; }
+
+    /// <summary>
     /// Vytvoří hlubokou kopii entity. In-memory repozitář ji používá proto,
     /// aby volající nemohl omylem změnit uložený stav mimo repozitář
     /// (u databázového úložiště tuto roli plní mapování na řádky tabulky).
@@ -58,6 +65,7 @@ public sealed class TodoItem
         DueAtUtc = DueAtUtc,
         CreatedAtUtc = CreatedAtUtc,
         CompletedAtUtc = CompletedAtUtc,
-        UpdatedAtUtc = UpdatedAtUtc
+        UpdatedAtUtc = UpdatedAtUtc,
+        Version = Version
     };
 }

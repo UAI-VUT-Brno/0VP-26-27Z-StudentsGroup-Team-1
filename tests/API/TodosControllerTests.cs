@@ -72,7 +72,7 @@ public sealed class TodosControllerTests
         await AddItemAsync("Low", TodoPriority.Low);
         await AddItemAsync("High", TodoPriority.High);
 
-        var items = AssertOk(await CreateController().GetAll(userId: null, isCompleted: null, cancellationToken: CancellationToken.None));
+        var items = AssertOk(await CreateController().GetAll(userId: null, isCompleted: null, skip: null, take: null, cancellationToken: CancellationToken.None));
 
         Assert.Equal(["High", "Low"], items.Select(item => item.Title));
     }
@@ -80,7 +80,7 @@ public sealed class TodosControllerTests
     [Fact]
     public async Task GetAll_EmptyRepository_ReturnsOkWithEmptyList()
     {
-        var items = AssertOk(await CreateController().GetAll(userId: null, isCompleted: null, cancellationToken: CancellationToken.None));
+        var items = AssertOk(await CreateController().GetAll(userId: null, isCompleted: null, skip: null, take: null, cancellationToken: CancellationToken.None));
 
         Assert.Empty(items);
     }
@@ -93,7 +93,7 @@ public sealed class TodosControllerTests
         await AddItemAsync("Hotový", isCompleted: true);
         await AddItemAsync("Rozdělaný", isCompleted: false);
 
-        var items = AssertOk(await CreateController().GetAll(userId: null, isCompleted: isCompleted, cancellationToken: CancellationToken.None));
+        var items = AssertOk(await CreateController().GetAll(userId: null, isCompleted: isCompleted, skip: null, take: null, cancellationToken: CancellationToken.None));
 
         Assert.Equal(isCompleted, Assert.Single(items).IsCompleted);
     }
@@ -108,6 +108,8 @@ public sealed class TodosControllerTests
         var items = AssertOk(await CreateController().GetAll(
             userId: "alice",
             isCompleted: false,
+            skip: null,
+            take: null,
             cancellationToken: CancellationToken.None));
 
         var item = Assert.Single(items);
@@ -170,7 +172,7 @@ public sealed class TodosControllerTests
         Assert.Equal(Now, stored.CreatedAtUtc);
         Assert.False(stored.IsCompleted);
     }
-    
+
     [Fact]
     public async Task Create_ReturnsItemWithoutDueDate()
     {

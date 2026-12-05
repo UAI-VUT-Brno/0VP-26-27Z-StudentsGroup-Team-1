@@ -47,6 +47,8 @@ Kontrolery a MCP nástroje přistupují k úložišti prostřednictvím rozhran�
 
 API ukládá úkoly do souboru JSON. Každá operace si soubor zamkne, přečte, provede změnu
 a hned ho uloží, takže úkoly přežijí restart a soubor může sdílet několik běžících instancí.
+Instance soubor znovu nečte, dokud ho nikdo jiný nezměnil (pozná to podle času změny a velikosti).
+Souběžné změny téhož úkolu se nepřepisují: každý úkol má verzi a změna ze staré verze skončí `409 Conflict`.
 Výchozí soubor je `data/todos.json` vůči kořeni aplikace;
 cestu mění nastavení `Todo:Storage:FilePath` (v kontejneru `Todo__Storage__FilePath`).
 Prázdná cesta ukládání vypne a data žijí jen v paměti.
@@ -93,21 +95,26 @@ Podrobnosti v [docs/multiple-instances.md](docs/multiple-instances.md).
 
 | Metoda | Cesta | Popis |
 |---|---|---|
-| `GET` | `/api/todos` | Seznam úkolů; volitelné filtry `?userId=<id>` a `?isCompleted=true\|false`,které lze kombinovat |
+| `GET` | `/api/todos` | Seznam úkolů; volitelné filtry `?userId=<id>` a `?isCompleted=true\|false`, které lze kombinovat, a stránkování `?skip=<n>&take=<1–1000>` |
 | `GET` | `/api/todos/{id}` | Detail úkolu |
 | `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location` |
 | `POST` | `/api/todos/repeat` | Založení týdně se opakujícího úkolu → `201 Created` se všemi výskyty |
-| `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu |
+| `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu včetně termínu; s polem `version` vrátí při souběžné změně `409 Conflict` |
 | `POST` | `/api/todos/{id}/complete` | Označení úkolu za dokončený |
 | `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content` |
 | `GET` | `/api/info` | Jméno instance, hostname, prostředí, doba běhu, počet úkolů v úložišti |
-| `GET` | `/health` | Kontrola zdraví – použije ji `HEALTHCHECK` v Dockerfile |
+| `GET` | `/health` | Kontrola zdraví včetně úložiště (`200 Healthy` / `503 Unhealthy`) – použije ji `HEALTHCHECK` v Dockerfile |
 | `GET` | `/swagger` | Interaktivní dokumentace Swagger UI |
 | `GET` | `/openapi/v1.json` | Popis API ve formátu OpenAPI |
 | `GET` | `/openapi/v1.yaml` | Stejný popis API ve formátu YAML |
 
 Chybové odpovědi mají jednotný tvar `ProblemDetails` (RFC 9457).
 Každá odpověď nese hlavičku `X-Instance-Id` se jménem instance, která ji obsloužila.
+
+Jedna IP adresa smí poslat nejvýše 300 požadavků za 10 sekund (na každou instanci zvlášť);
+další dostane `429 Too Many Requests` s hlavičkou `Retry-After`. `/health` se neomezuje.
+Limit se nastavuje v sekci `RateLimiting` (`RateLimiting__Enabled`, `RateLimiting__PermitLimit`,
+`RateLimiting__WindowSeconds`). Za reverzní proxy vidí API adresu proxy, takže limit pak sdílejí všichni klienti.
 Připravené požadavky k odzkoušení jsou v souboru `src/UAI.ZeroVP.API/UAI.ZeroVP.API.http`.
 
 ### Uživatel úkolu
@@ -117,6 +124,18 @@ Každý úkol patří uživateli. `POST /api/todos` i `POST /api/todos/repeat` v
 vrátí `400`. Všechny odpovědi s úkolem `userId` obsahují. Uživatel se po založení nemění –
 `PUT /api/todos/{id}` pole `userId` ignoruje. Zatím jde jen o řetězec bez ověření (žádné přihlášení).
 Ukázkové úkoly patří uživateli `demo`, úkoly ze souboru uloženého před zavedením uživatelů mají `userId: null`.
+
+### Termín a verze úkolu
+
+`POST /api/todos` i `PUT /api/todos/{id}` přijímají volitelné pole `dueAtUtc` (ISO 8601, např.
+`2026-10-26T09:00:00Z`; hodnota bez časové zóny se bere jako UTC, jiný posun se převede na UTC).
+`PUT` je úplná aktualizace: když `dueAtUtc` v těle chybí nebo je `null`, termín se smaže.
+
+Každý úkol má v odpovědi pole `version`. Nový úkol má 0 a každá změna ji zvýší o jedna.
+Když klient pošle v `PUT` načtenou `version` a úkol mezitím změnil někdo jiný, API vrátí
+`409 Conflict` a změnu neuloží – klient má úkol načíst znovu. Bez pole `version` se změna
+uloží nad aktuální verzí. I tak se dva souběžné zápisy nepřepíšou: úložiště porovná verzi
+a zápis atomicky a pozdější z nich dostane `409`.
 
 ### Týdně se opakující úkol
 
@@ -132,7 +151,7 @@ Při chybě ve vstupu vrátí API `400 Bad Request` a nevytvoří žádný úkol
 
 Výskyty jsou samostatné úkoly, ne trvalé pravidlo opakování: dokončení nebo smazání jednoho
 se ostatních nedotkne. Každý úkol má v odpovědi pole `dueAtUtc`; úkoly založené přes
-`POST /api/todos` termín nemají (`null`).
+`POST /api/todos` bez `dueAtUtc` termín nemají (`null`).
 
 
 Pro čtení úkolů v lokálním vývoji je k dispozici také [MCP](docs/mcp.md).
@@ -220,13 +239,16 @@ dotnet test UAI.ZeroVP.sln --configuration Release
 ```
 
 Testy ověřují validaci DTO, obě implementace úložiště, kontrolery,
-HTTP API, perzistenci, OpenAPI a MCP.
+HTTP API, perzistenci, OpenAPI, MCP, kontrolu zdraví a omezení počtu požadavků.
 
 Stejnou konfiguraci Release používá také workflow `CI` v GitHub Actions.
 
 Dva výkonnostní testy jsou ve výchozím nastavení přeskočeny.
 Spouštějí se pouze při nastavení proměnné prostředí
-`RUN_PERFORMANCE_TESTS=true`.
+`RUN_PERFORMANCE_TESTS=true`. Běží nad výchozím úložištěm (souborem JSON),
+viz [docs/api-performance.md](docs/api-performance.md).
+
+Workflow `CI` kontroluje i formátování: `dotnet format UAI.ZeroVP.sln --verify-no-changes`.
 
 ## Projektová dokumentace
 

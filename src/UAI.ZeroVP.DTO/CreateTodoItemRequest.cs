@@ -1,5 +1,7 @@
 ﻿using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
+using UAI.ZeroVP.DTO.Json;
 
 namespace UAI.ZeroVP.DTO;
 
@@ -41,4 +43,13 @@ public sealed record CreateTodoItemRequest
     [DefaultValue(TodoPriority.Normal)]
     [EnumDataType(typeof(TodoPriority), ErrorMessage = "Neplatná hodnota priority.")]
     public TodoPriority Priority { get; init; } = TodoPriority.Normal;
+
+    /// <summary>
+    /// Volitelný termín splnění ve formátu ISO 8601, např. <c>2026-10-26T09:00:00Z</c>.
+    /// Hodnota bez časové zóny se bere jako UTC, hodnota s jiným posunem se na UTC převede.
+    /// Vynechání znamená úkol bez termínu.
+    /// </summary>
+    /// <example>2026-10-26T09:00:00Z</example>
+    [JsonConverter(typeof(AssumeUtcDateTimeOffsetConverter))]
+    public DateTimeOffset? DueAtUtc { get; init; }
 }

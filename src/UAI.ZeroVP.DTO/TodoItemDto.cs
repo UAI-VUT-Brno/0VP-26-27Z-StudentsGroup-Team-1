@@ -32,12 +32,20 @@ public sealed record TodoItemDto
 
     /// <summary>Příznak, zda je úkol hotový.</summary>
     public required bool IsCompleted { get; init; }
-    
+
     /// <summary>Termín splnění (UTC), nebo <c>null</c> pokud úkol termín nemá.</summary>
     public required DateTimeOffset? DueAtUtc { get; init; }
+
     /// <summary>Okamžik vytvoření (UTC).</summary>
     public required DateTimeOffset CreatedAtUtc { get; init; }
 
     /// <summary>Okamžik dokončení (UTC), nebo <c>null</c> pokud úkol hotový není.</summary>
     public required DateTimeOffset? CompletedAtUtc { get; init; }
+
+    /// <summary>
+    /// Verze úkolu; každá úspěšná změna ji zvýší o jedna. Klient ji posílá zpět
+    /// v <c>PUT /api/todos/{id}</c>, aby nepřepsal cizí změnu (optimistic concurrency).
+    /// </summary>
+    /// <example>3</example>
+    public required int Version { get; init; }
 }
