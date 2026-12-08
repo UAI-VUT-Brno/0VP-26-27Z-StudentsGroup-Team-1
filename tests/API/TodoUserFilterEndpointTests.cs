@@ -7,14 +7,104 @@ namespace UAI.ZeroVP.Tests.API;
 /// <summary>
 /// Filtrování seznamu úkolů podle uživatele a stavu dokončení přes skutečné HTTP.
 /// </summary>
-public sealed class TodoUserFilterEndpointTests : IClassFixture<ApiTestFactory>
+/// <remarks>
+/// Každý test dostane vlastní API s prázdným úložištěm (xUnit vytváří instanci třídy pro každý test),
+/// takže úkoly z jednoho testu neovlivní výsledek filtru v jiném.
+/// </remarks>
+public sealed class TodoUserFilterEndpointTests : IDisposable
 {
+    private readonly ApiTestFactory _factory;
     private readonly HttpClient _client;
 
-    public TodoUserFilterEndpointTests(ApiTestFactory factory) => _client = factory.CreateClient();
+    /// <summary>Spustí pro tento test vlastní API s prázdným úložištěm.</summary>
+    public TodoUserFilterEndpointTests()
+    {
+        _factory = new ApiTestFactory();
+        _client = _factory.CreateClient();
+    }
+
+    /// <summary>Po testu API zastaví, aby nezůstávalo běžet v paměti.</summary>
+    public void Dispose()
+    {
+        _client.Dispose();
+        _factory.Dispose();
+    }
 
     [Fact]
-    public async Task GetAll_UserFilter_WorksWithCompletionFilterAndEdgeCases()
+    public async Task GetAll_NoFilter_ReturnsAllTodos()
+    {
+        var (aliceCompletedId, aliceOpenId, bobOpenId) = await CreateAliceAndBobTodosAsync();
+
+        // Bez filtrů -> všechny tři vytvořené úkoly.
+        using var all = await GetTodosAsync("/api/todos");
+        Assert.Equal(
+            new[] { aliceCompletedId, aliceOpenId, bobOpenId }.Order(),
+            GetIds(all).Order());
+    }
+
+    [Fact]
+    public async Task GetAll_CompletionFilterOnly_ReturnsOpenTodosOfAllUsers()
+    {
+        var (_, aliceOpenId, bobOpenId) = await CreateAliceAndBobTodosAsync();
+
+        // Pouze isCompleted -> všechny nedokončené úkoly.
+        using var open = await GetTodosAsync("/api/todos?isCompleted=false");
+        Assert.Equal(
+            new[] { aliceOpenId, bobOpenId }.Order(),
+            GetIds(open).Order());
+    }
+
+    [Fact]
+    public async Task GetAll_UserFilterOnly_ReturnsAllTodosOfUser()
+    {
+        var (aliceCompletedId, aliceOpenId, _) = await CreateAliceAndBobTodosAsync();
+
+        // Pouze userId -> všechny úkoly Alice.
+        using var alice = await GetTodosAsync("/api/todos?userId=alice");
+        Assert.Equal(
+            new[] { aliceCompletedId, aliceOpenId }.Order(),
+            GetIds(alice).Order());
+    }
+
+    [Fact]
+    public async Task GetAll_UserAndCompletionFilter_ReturnsOpenTodosOfUser()
+    {
+        var (_, aliceOpenId, _) = await CreateAliceAndBobTodosAsync();
+
+        // userId + isCompleted -> pouze nedokončené úkoly Alice.
+        using var aliceOpen = await GetTodosAsync(
+            "/api/todos?userId=alice&isCompleted=false");
+
+        Assert.Equal(
+            new[] { aliceOpenId }.Order(),
+            GetIds(aliceOpen).Order());
+    }
+
+    [Fact]
+    public async Task GetAll_UnknownUser_ReturnsEmptyList()
+    {
+        await CreateAliceAndBobTodosAsync();
+
+        // Neznámý uživatel -> 200 OK a prázdný seznam.
+        using var unknown = await GetTodosAsync("/api/todos?userId=nobody");
+        Assert.Empty(unknown.RootElement.EnumerateArray());
+    }
+
+    [Fact]
+    public async Task GetAll_UserIdInDifferentCase_ReturnsEmptyList()
+    {
+        await CreateAliceAndBobTodosAsync();
+
+        // Porovnání userId je case-sensitive: alice != Alice.
+        using var wrongCase = await GetTodosAsync("/api/todos?userId=Alice");
+        Assert.Empty(wrongCase.RootElement.EnumerateArray());
+    }
+
+    /// <summary>
+    /// Společná výchozí data: Alice má jeden dokončený a jeden rozdělaný úkol, Bob jeden rozdělaný.
+    /// Díky tomu je u každého filtru vidět, co má vrátit i co má vynechat.
+    /// </summary>
+    private async Task<(Guid AliceCompletedId, Guid AliceOpenId, Guid BobOpenId)> CreateAliceAndBobTodosAsync()
     {
         var aliceCompletedId = await CreateTodoAsync("alice", "Alice hotovo");
         var aliceOpenId = await CreateTodoAsync("alice", "Alice rozdělané");
@@ -26,39 +116,7 @@ public sealed class TodoUserFilterEndpointTests : IClassFixture<ApiTestFactory>
 
         Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
 
-        // Bez filtrů -> všechny tři vytvořené úkoly.
-        using var all = await GetTodosAsync("/api/todos");
-        Assert.Equal(
-            new[] { aliceCompletedId, aliceOpenId, bobOpenId }.Order(),
-            GetIds(all).Order());
-
-        // Pouze isCompleted -> všechny nedokončené úkoly.
-        using var open = await GetTodosAsync("/api/todos?isCompleted=false");
-        Assert.Equal(
-            new[] { aliceOpenId, bobOpenId }.Order(),
-            GetIds(open).Order());
-
-        // Pouze userId -> všechny úkoly Alice.
-        using var alice = await GetTodosAsync("/api/todos?userId=alice");
-        Assert.Equal(
-            new[] { aliceCompletedId, aliceOpenId }.Order(),
-            GetIds(alice).Order());
-
-        // userId + isCompleted -> pouze nedokončené úkoly Alice.
-        using var aliceOpen = await GetTodosAsync(
-            "/api/todos?userId=alice&isCompleted=false");
-
-        Assert.Equal(
-            new[] { aliceOpenId }.Order(),
-            GetIds(aliceOpen).Order());
-
-        // Neznámý uživatel -> 200 OK a prázdný seznam.
-        using var unknown = await GetTodosAsync("/api/todos?userId=nobody");
-        Assert.Empty(unknown.RootElement.EnumerateArray());
-
-        // Porovnání userId je case-sensitive: alice != Alice.
-        using var wrongCase = await GetTodosAsync("/api/todos?userId=Alice");
-        Assert.Empty(wrongCase.RootElement.EnumerateArray());
+        return (aliceCompletedId, aliceOpenId, bobOpenId);
     }
 
     private async Task<Guid> CreateTodoAsync(string userId, string title)
