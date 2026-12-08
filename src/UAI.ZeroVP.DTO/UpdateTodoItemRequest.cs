@@ -19,12 +19,12 @@ public sealed record UpdateTodoItemRequest
     /// </remarks>
     /// <example>Napsat Dockerfile</example>
     [Required(AllowEmptyStrings = false, ErrorMessage = "Název úkolu je povinný.")]
-    [StringLength(200, MinimumLength = 1, ErrorMessage = "Název musí mít 1 až 200 znaků.")]
+    [StringLength(TodoLimits.TitleMaxLength, MinimumLength = 1, ErrorMessage = "Název musí mít {2} až {1} znaků.")]
     public string Title { get; init; } = string.Empty;
 
     /// <summary>Volitelný popis, maximálně 1000 znaků.</summary>
     /// <example>Vícefázový build, výsledný image do 400 MB.</example>
-    [StringLength(1000, ErrorMessage = "Popis smí mít nejvýše 1000 znaků.")]
+    [StringLength(TodoLimits.DescriptionMaxLength, ErrorMessage = "Popis smí mít nejvýše {1} znaků.")]
     public string? Description { get; init; }
 
     /// <summary>Priorita úkolu. Výchozí hodnota je <c>Normal</c>.</summary>

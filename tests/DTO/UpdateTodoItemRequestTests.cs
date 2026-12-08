@@ -72,6 +72,26 @@ public sealed class UpdateTodoItemRequestTests
         AssertSingleErrorFor(request, nameof(UpdateTodoItemRequest.Description));
     }
 
+    // Kritérium: hláška, kterou klient dostane, zůstává i se zástupnými symboly {1}/{2} slovo od slova stejná.
+    [Fact]
+    public void Validate_TitleOverLimit_ReturnsUnchangedMessage()
+    {
+        var request = new UpdateTodoItemRequest { Title = new string('a', 201) };
+
+        var error = Assert.Single(Validate(request));
+        Assert.Equal("Název musí mít 1 až 200 znaků.", error.ErrorMessage);
+    }
+
+    // Kritérium: hláška, kterou klient dostane, zůstává i se zástupnými symboly {1}/{2} slovo od slova stejná.
+    [Fact]
+    public void Validate_DescriptionOverLimit_ReturnsUnchangedMessage()
+    {
+        var request = new UpdateTodoItemRequest { Title = "Úkol", Description = new string('a', 1001) };
+
+        var error = Assert.Single(Validate(request));
+        Assert.Equal("Popis smí mít nejvýše 1000 znaků.", error.ErrorMessage);
+    }
+
     [Fact]
     public void Validate_UndefinedPriority_FailsOnPriority()
     {

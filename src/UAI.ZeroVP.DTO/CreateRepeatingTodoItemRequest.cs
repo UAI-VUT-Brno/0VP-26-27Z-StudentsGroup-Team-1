@@ -33,7 +33,7 @@ public sealed record CreateRepeatingTodoItemRequest : IValidatableObject
     /// </remarks>
     /// <example>jan.novak</example>
     [Required(AllowEmptyStrings = false, ErrorMessage = "Identifikátor uživatele je povinný.")]
-    [StringLength(100, MinimumLength = 1, ErrorMessage = "Identifikátor uživatele musí mít 1 až 100 znaků.")]
+    [StringLength(TodoLimits.UserIdMaxLength, MinimumLength = 1, ErrorMessage = "Identifikátor uživatele musí mít {2} až {1} znaků.")]
     public string UserId { get; init; } = string.Empty;
 
     /// <summary>Krátký název úkolu. Povinný, 1–200 znaků.</summary>
@@ -43,12 +43,12 @@ public sealed record CreateRepeatingTodoItemRequest : IValidatableObject
     /// </remarks>
     /// <example>Týdenní report</example>
     [Required(AllowEmptyStrings = false, ErrorMessage = "Název úkolu je povinný.")]
-    [StringLength(200, MinimumLength = 1, ErrorMessage = "Název musí mít 1 až 200 znaků.")]
+    [StringLength(TodoLimits.TitleMaxLength, MinimumLength = 1, ErrorMessage = "Název musí mít {2} až {1} znaků.")]
     public string Title { get; init; } = string.Empty;
 
     /// <summary>Volitelný popis, maximálně 1000 znaků.</summary>
     /// <example>Shrnout, co se za týden udělalo.</example>
-    [StringLength(1000, ErrorMessage = "Popis smí mít nejvýše 1000 znaků.")]
+    [StringLength(TodoLimits.DescriptionMaxLength, ErrorMessage = "Popis smí mít nejvýše {1} znaků.")]
     public string? Description { get; init; }
 
     /// <summary>Priorita úkolu. Výchozí hodnota je <c>Normal</c>.</summary>

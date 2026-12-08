@@ -79,6 +79,36 @@ public sealed class CreateRepeatingTodoItemRequestTests
         AssertSingleErrorFor(request, nameof(CreateRepeatingTodoItemRequest.Description));
     }
 
+    // Kritérium: hláška, kterou klient dostane, zůstává i se zástupnými symboly {1}/{2} slovo od slova stejná.
+    [Fact]
+    public void Validate_UserIdOverLimit_ReturnsUnchangedMessage()
+    {
+        var request = CreateValidRequest() with { UserId = new string('u', 101) };
+
+        var error = Assert.Single(Validate(request));
+        Assert.Equal("Identifikátor uživatele musí mít 1 až 100 znaků.", error.ErrorMessage);
+    }
+
+    // Kritérium: hláška, kterou klient dostane, zůstává i se zástupnými symboly {1}/{2} slovo od slova stejná.
+    [Fact]
+    public void Validate_TitleOverLimit_ReturnsUnchangedMessage()
+    {
+        var request = CreateValidRequest() with { Title = new string('a', 201) };
+
+        var error = Assert.Single(Validate(request));
+        Assert.Equal("Název musí mít 1 až 200 znaků.", error.ErrorMessage);
+    }
+
+    // Kritérium: hláška, kterou klient dostane, zůstává i se zástupnými symboly {1}/{2} slovo od slova stejná.
+    [Fact]
+    public void Validate_DescriptionOverLimit_ReturnsUnchangedMessage()
+    {
+        var request = CreateValidRequest() with { Description = new string('a', 1001) };
+
+        var error = Assert.Single(Validate(request));
+        Assert.Equal("Popis smí mít nejvýše 1000 znaků.", error.ErrorMessage);
+    }
+
     [Fact]
     public void Validate_UndefinedPriority_FailsOnPriority()
     {
