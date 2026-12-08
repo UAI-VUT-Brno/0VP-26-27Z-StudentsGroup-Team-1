@@ -64,7 +64,7 @@ public sealed class TodosControllerTests
         Assert.Contains(id.ToString(), problem.Detail);
     }
 
-    // --- GET /api/todos -----------------------------------------------------
+    #region GET /api/todos
 
     [Fact]
     public async Task GetAll_ReturnsOkWithAllItemsAsDtos()
@@ -117,7 +117,10 @@ public sealed class TodosControllerTests
         Assert.Equal("alice", item.UserId);
         Assert.False(item.IsCompleted);
     }
-    // --- GET /api/todos/{id} ------------------------------------------------
+
+    #endregion
+
+    #region GET /api/todos/{id}
 
     [Fact]
     public async Task GetById_ExistingItem_ReturnsOkWithDto()
@@ -140,7 +143,9 @@ public sealed class TodosControllerTests
         AssertNotFoundProblem(result.Result, id);
     }
 
-    // --- POST /api/todos ----------------------------------------------------
+    #endregion
+
+    #region POST /api/todos
 
     [Fact]
     public async Task Create_ReturnsCreatedWithRouteToNewItem()
@@ -205,7 +210,9 @@ public sealed class TodosControllerTests
         Assert.Contains("Úkol falešný řádek", message);
     }
 
-    // --- POST /api/todos/repeat ---------------------------------------------
+    #endregion
+
+    #region POST /api/todos/repeat
 
     private static readonly DateTimeOffset FirstDue = new(2026, 9, 7, 9, 0, 0, TimeSpan.Zero);
 
@@ -288,7 +295,9 @@ public sealed class TodosControllerTests
         Assert.False(untouched.IsCompleted);
     }
 
-    // --- PUT /api/todos/{id} ------------------------------------------------
+    #endregion
+
+    #region PUT /api/todos/{id}
 
     [Fact]
     public async Task Update_ExistingItem_ReturnsOkAndStoresChanges()
@@ -339,7 +348,9 @@ public sealed class TodosControllerTests
         AssertNotFoundProblem(result.Result, item.Id);
     }
 
-    // --- POST /api/todos/{id}/complete --------------------------------------
+    #endregion
+
+    #region POST /api/todos/{id}/complete
 
     [Fact]
     public async Task Complete_OpenItem_ReturnsOkWithCompletionTime()
@@ -384,7 +395,9 @@ public sealed class TodosControllerTests
         AssertNotFoundProblem(result.Result, item.Id);
     }
 
-    // --- DELETE /api/todos/{id} ---------------------------------------------
+    #endregion
+
+    #region DELETE /api/todos/{id}
 
     [Fact]
     public async Task Delete_ExistingItem_ReturnsNoContentAndRemovesIt()
@@ -406,6 +419,8 @@ public sealed class TodosControllerTests
 
         AssertNotFoundProblem(result, id);
     }
+
+    #endregion
 
     /// <summary>
     /// Napodobí souběh: úkol mezi načtením a uložením smaže jiný požadavek.

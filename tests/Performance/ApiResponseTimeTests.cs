@@ -61,7 +61,7 @@ public sealed class ApiResponseTimeTests : IClassFixture<PerformanceApiFactory>
         AssertWithinBudget(samples);
     }
 
-    // --- Scénáře jednoho uživatele -------------------------------------------
+    #region Scénáře jednoho uživatele
 
     private static async Task ReadScenarioAsync(TimedHttpClient client, Guid id)
     {
@@ -84,7 +84,9 @@ public sealed class ApiResponseTimeTests : IClassFixture<PerformanceApiFactory>
         await client.SendAsync("DELETE /api/todos/{id}", HttpMethod.Delete, $"/api/todos/{id}");
     }
 
-    // --- Pomocné metody ------------------------------------------------------
+    #endregion
+
+    #region Pomocné metody
 
     /// <summary>
     /// Scénář nejdřív jednou proběhne „naprázdno“ se všemi uživateli najednou. Tím se zkompiluje
@@ -129,4 +131,6 @@ public sealed class ApiResponseTimeTests : IClassFixture<PerformanceApiFactory>
             Assert.True(endpoint.P99Ms <= _responseTimeBudgetMs,
                 $"{endpoint.Endpoint}: 99. percentil {endpoint.P99Ms:F1} ms překročil limit {_responseTimeBudgetMs} ms."));
     }
+
+    #endregion
 }

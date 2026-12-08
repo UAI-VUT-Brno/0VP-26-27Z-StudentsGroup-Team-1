@@ -31,7 +31,7 @@ public sealed class CreateRepeatingTodoItemRequestTests
         Assert.Equal(TodoPriority.Normal, CreateValidRequest().Priority);
     }
 
-    // --- Pole úkolu (stejná pravidla jako POST /api/todos) ------------------
+    #region Pole úkolu (stejná pravidla jako POST /api/todos)
 
     [Theory]
     [InlineData(null)]
@@ -117,7 +117,9 @@ public sealed class CreateRepeatingTodoItemRequestTests
         AssertSingleErrorFor(request, nameof(CreateRepeatingTodoItemRequest.Priority));
     }
 
-    // --- Termín prvního výskytu ---------------------------------------------
+    #endregion
+
+    #region Termín prvního výskytu
 
     [Fact]
     public void Validate_MissingFirstDueDate_FailsOnFirstDueDate()
@@ -161,7 +163,9 @@ public sealed class CreateRepeatingTodoItemRequestTests
         Assert.Empty(Validate(request));
     }
 
-    // --- Počet opakování ----------------------------------------------------
+    #endregion
+
+    #region Počet opakování
 
     [Theory]
     [InlineData(1)]
@@ -197,4 +201,6 @@ public sealed class CreateRepeatingTodoItemRequestTests
         var error = Assert.Single(Validate(request));
         Assert.Equal("Počet opakování musí být 1 až 52.", error.ErrorMessage);
     }
+
+    #endregion
 }
