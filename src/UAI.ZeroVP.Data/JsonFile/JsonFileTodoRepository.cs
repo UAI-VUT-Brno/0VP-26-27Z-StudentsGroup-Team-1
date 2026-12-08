@@ -118,17 +118,7 @@ public sealed class JsonFileTodoRepository : ITodoRepository
             await using var fileLock = await AcquireFileLockAsync(cancellationToken);
 
             var fileState = FileState.Of(_store.FilePath);
-
-            IReadOnlyList<TodoItem>? loaded;
-            if (_snapshot is { } snapshot && snapshot.FileState == fileState)
-            {
-                loaded = snapshot.Items;
-            }
-            else
-            {
-                loaded = _store.Load();
-                _snapshot = loaded is null ? null : new Snapshot(fileState, loaded);
-            }
+            var loaded = LoadFromSnapshotOrFile(fileState);
 
             // Úložiště v paměti si úkoly zkopíruje, takže operace snímek nezmění – ani když selže.
             var repository = new InMemoryTodoRepository(_options, _timeProvider, loaded);
@@ -138,9 +128,7 @@ public sealed class JsonFileTodoRepository : ITodoRepository
             if (isWrite || loaded is null)
             {
                 var items = await repository.GetAllAsync(cancellationToken: CancellationToken.None);
-                _snapshot = null;
-                _store.Save(items);
-                _snapshot = new Snapshot(EnsureNewerThan(fileState), items);
+                SaveAndRememberSnapshot(items, fileState);
             }
 
             return result;
@@ -149,6 +137,40 @@ public sealed class JsonFileTodoRepository : ITodoRepository
         {
             _processLock.Release();
         }
+    }
+
+    /// <summary>
+    /// Vrátí úkoly ze snímku, pokud se soubor od posledního přístupu této instance nezměnil;
+    /// jinak je přečte ze souboru a zapamatuje si je jako nový snímek.
+    /// Mění <c>_snapshot</c>, proto se smí volat jen pod <c>_processLock</c> a zámkem souboru.
+    /// </summary>
+    /// <param name="fileState">Stav souboru zjištěný pod zámkem souboru.</param>
+    /// <returns>Úkoly, nebo <c>null</c>, pokud soubor neexistuje nebo je poškozený.</returns>
+    private IReadOnlyList<TodoItem>? LoadFromSnapshotOrFile(FileState fileState)
+    {
+        if (_snapshot is { } snapshot && snapshot.FileState == fileState)
+        {
+            return snapshot.Items;
+        }
+
+        var loaded = _store.Load();
+        _snapshot = loaded is null ? null : new Snapshot(fileState, loaded);
+        return loaded;
+    }
+
+    /// <summary>
+    /// Uloží úkoly do souboru a zapamatuje si je jako nový snímek. Starý snímek se zahodí ještě
+    /// před zápisem, aby po neúspěšném uložení další operace soubor znovu přečetla a nespoléhala
+    /// na snímek, který už nemusí platit.
+    /// Mění <c>_snapshot</c>, proto se smí volat jen pod <c>_processLock</c> a zámkem souboru.
+    /// </summary>
+    /// <param name="items">Všechny úkoly po provedení operace.</param>
+    /// <param name="fileState">Stav souboru před uložením – nový snímek musí mít novější čas změny.</param>
+    private void SaveAndRememberSnapshot(IReadOnlyList<TodoItem> items, FileState fileState)
+    {
+        _snapshot = null;
+        _store.Save(items);
+        _snapshot = new Snapshot(EnsureNewerThan(fileState), items);
     }
 
     /// <summary>
