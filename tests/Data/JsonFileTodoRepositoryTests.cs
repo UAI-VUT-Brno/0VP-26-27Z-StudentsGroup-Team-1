@@ -46,7 +46,7 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         CreatedAtUtc = DateTimeOffset.UtcNow
     };
 
-    // --- Sdílení mezi instancemi ----------------------------------------------
+    #region Sdílení mezi instancemi
 
     [Fact]
     public async Task Add_ThroughOneInstance_IsVisibleThroughAnother()
@@ -119,7 +119,9 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         Assert.Equal(1, (await repository.GetByIdAsync(id))!.Version);
     }
 
-    // --- Snímek posledního čtení ------------------------------------------------
+    #endregion
+
+    #region Snímek posledního čtení
 
     [Fact]
     public async Task Read_AfterManualEditOfTheFile_SeesTheEdit()
@@ -188,7 +190,9 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         Assert.Equal(2 * tasksPerInstance, await CreateRepository().CountAsync());
     }
 
-    // --- Chybějící soubor ---------------------------------------------------
+    #endregion
+
+    #region Chybějící soubor
 
     [Fact]
     public async Task MissingFile_SampleDataAreCreatedOnceAndShared()
@@ -218,7 +222,9 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         Assert.Equal(item.Id, Assert.Single(await CreateRepository().GetAllAsync()).Id);
     }
 
-    // --- Zámek ----------------------------------------------------------------
+    #endregion
+
+    #region Zámek
 
     [Fact]
     public async Task LockedFile_WaitsUntilTheOtherInstanceReleasesIt()
@@ -256,4 +262,6 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateRepository().GetAllAsync(cancellationToken: cancellation.Token));
         Assert.False(Directory.Exists(_directory));
     }
+
+    #endregion
 }

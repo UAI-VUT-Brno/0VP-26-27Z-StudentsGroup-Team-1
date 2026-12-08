@@ -36,7 +36,7 @@ public sealed class InMemoryTodoRepositoryTests
             UpdatedAtUtc = createdAtUtc ?? Now
         };
 
-    // --- Ukázková data ------------------------------------------------------
+    #region Ukázková data
 
     [Fact]
     public async Task Constructor_SeedEnabled_AddsFourSampleItems()
@@ -122,7 +122,9 @@ public sealed class InMemoryTodoRepositoryTests
         Assert.All(items, item => Assert.Equal(item.IsCompleted, item.CompletedAtUtc is not null));
     }
 
-    // --- Přidání ------------------------------------------------------------
+    #endregion
+
+    #region Přidání
 
     [Fact]
     public async Task AddAsync_NewItem_CanBeReadBack()
@@ -180,7 +182,9 @@ public sealed class InMemoryTodoRepositoryTests
         await Assert.ThrowsAsync<ArgumentNullException>(() => repository.AddAsync(null!));
     }
 
-    // --- Přidání více úkolů najednou ----------------------------------------
+    #endregion
+
+    #region Přidání více úkolů najednou
 
     [Fact]
     public async Task AddRangeAsync_NewItems_AreAllStoredWithTheirDueDates()
@@ -283,7 +287,9 @@ public sealed class InMemoryTodoRepositoryTests
         Assert.Equal(0, await repository.CountAsync());
     }
 
-    // --- Čtení jednoho úkolu ------------------------------------------------
+    #endregion
+
+    #region Čtení jednoho úkolu
 
     [Fact]
     public async Task GetByIdAsync_UnknownId_ReturnsNull()
@@ -306,7 +312,9 @@ public sealed class InMemoryTodoRepositoryTests
         Assert.Equal("Původní", (await repository.GetByIdAsync(item.Id))!.Title);
     }
 
-    // --- Seznam, filtr a řazení ---------------------------------------------
+    #endregion
+
+    #region Seznam, filtr a řazení
 
     [Fact]
     public async Task GetAllAsync_EmptyRepository_ReturnsEmptyList()
@@ -421,7 +429,9 @@ public sealed class InMemoryTodoRepositoryTests
         Assert.Equal("Původní", (await repository.GetByIdAsync(item.Id))!.Title);
     }
 
-    // --- Aktualizace --------------------------------------------------------
+    #endregion
+
+    #region Aktualizace
 
     [Fact]
     public async Task UpdateAsync_ExistingItem_ReturnsTrueAndStoresChanges()
@@ -535,7 +545,9 @@ public sealed class InMemoryTodoRepositoryTests
         Assert.Equal("První změna", (await repository.GetByIdAsync(item.Id))!.Title);
     }
 
-    // --- Dávka a souběžné čtení ---------------------------------------------
+    #endregion
+
+    #region Dávka a souběžné čtení
 
     [Fact]
     public async Task AddRangeAsync_ConcurrentReaders_NeverSeePartOfBatch()
@@ -574,7 +586,9 @@ public sealed class InMemoryTodoRepositoryTests
         Assert.Equal(BatchCount * BatchSize, await repository.CountAsync());
     }
 
-    // --- Mazání a počet -----------------------------------------------------
+    #endregion
+
+    #region Mazání a počet
 
     [Fact]
     public async Task DeleteAsync_ExistingItem_ReturnsTrueAndRemovesIt()
@@ -610,7 +624,9 @@ public sealed class InMemoryTodoRepositoryTests
         Assert.Equal(1, await repository.CountAsync());
     }
 
-    // --- Zrušení operace ----------------------------------------------------
+    #endregion
+
+    #region Zrušení operace
 
     public static TheoryData<string, Func<InMemoryTodoRepository, CancellationToken, Task>> AllOperations => new()
     {
@@ -645,4 +661,6 @@ public sealed class InMemoryTodoRepositoryTests
 
         Assert.Equal(0, await repository.CountAsync());
     }
+
+    #endregion
 }

@@ -45,7 +45,7 @@ public sealed class JsonFileTodoStoreTests : IDisposable
         UpdatedAtUtc = Now
     };
 
-    // --- Konstruktor --------------------------------------------------------
+    #region Konstruktor
 
     [Theory]
     [InlineData(null)]
@@ -57,7 +57,9 @@ public sealed class JsonFileTodoStoreTests : IDisposable
             new JsonFileTodoStore(new JsonFileTodoOptions { FilePath = filePath }, _logger));
     }
 
-    // --- Uložení a načtení --------------------------------------------------
+    #endregion
+
+    #region Uložení a načtení
 
     [Fact]
     public void SaveThenLoad_ReturnsAllFields()
@@ -158,7 +160,9 @@ public sealed class JsonFileTodoStoreTests : IDisposable
         Assert.Contains("Saved 2 tasks", _logger.LatestRecord.Message);
     }
 
-    // --- Chybějící soubor ---------------------------------------------------
+    #endregion
+
+    #region Chybějící soubor
 
     [Fact]
     public void Load_MissingFile_ReturnsNullAndCreatesNothing()
@@ -168,7 +172,9 @@ public sealed class JsonFileTodoStoreTests : IDisposable
         Assert.Equal(LogLevel.Information, _logger.LatestRecord.Level);
     }
 
-    // --- Poškozený soubor ---------------------------------------------------
+    #endregion
+
+    #region Poškozený soubor
 
     [Theory]
     [InlineData("")]
@@ -216,4 +222,6 @@ public sealed class JsonFileTodoStoreTests : IDisposable
         Assert.Single(store.Load()!);
         Assert.Contains(backupPath, _logger.Collector.GetSnapshot().Single(r => r.Level == LogLevel.Error).Message);
     }
+
+    #endregion
 }
