@@ -6,8 +6,14 @@ namespace UAI.ZeroVP.Data.Entities;
 /// Entita úkolu tak, jak ji drží datová vrstva.
 /// Oproti <see cref="TodoItemDto"/> obsahuje i interní pole <see cref="UpdatedAtUtc"/>,
 /// které se ven z API nikdy neposílá.
+/// <para>
+/// Instance se po vytvoření nemění, aby žádný kód nemohl úkol změnit jen napůl – třeba ho označit
+/// jako hotový a zapomenout čas dokončení. Změněný úkol vzniká jako nová instance přes
+/// <see cref="Complete"/>, <see cref="Reopen"/> a <see cref="Edit"/>, které drží pravidla úkolu
+/// pohromadě. Jako record se porovnává podle hodnot: dvě instance se stejnými hodnotami jsou si rovné.
+/// </para>
 /// </summary>
-public sealed class TodoItem
+public sealed record TodoItem
 {
     /// <summary>Jednoznačný identifikátor úkolu.</summary>
     public required Guid Id { get; init; }
@@ -19,28 +25,28 @@ public sealed class TodoItem
     public string? UserId { get; init; }
 
     /// <summary>Krátký název úkolu.</summary>
-    public required string Title { get; set; }
+    public required string Title { get; init; }
 
     /// <summary>Volitelný podrobnější popis.</summary>
-    public string? Description { get; set; }
+    public string? Description { get; init; }
 
     /// <summary>Priorita úkolu.</summary>
-    public TodoPriority Priority { get; set; } = TodoPriority.Normal;
+    public TodoPriority Priority { get; init; } = TodoPriority.Normal;
 
     /// <summary>Příznak, zda je úkol hotový.</summary>
-    public bool IsCompleted { get; set; }
+    public bool IsCompleted { get; init; }
 
     /// <summary>Termín splnění (UTC), nebo <c>null</c> pokud úkol termín nemá.</summary>
-    public DateTimeOffset? DueAtUtc { get; set; }
+    public DateTimeOffset? DueAtUtc { get; init; }
 
     /// <summary>Okamžik vytvoření (UTC).</summary>
     public required DateTimeOffset CreatedAtUtc { get; init; }
 
     /// <summary>Okamžik dokončení (UTC), nebo <c>null</c> pokud úkol hotový není.</summary>
-    public DateTimeOffset? CompletedAtUtc { get; set; }
+    public DateTimeOffset? CompletedAtUtc { get; init; }
 
     /// <summary>Interní audit – poslední změna záznamu. Do DTO se nepromítá.</summary>
-    public DateTimeOffset UpdatedAtUtc { get; set; }
+    public DateTimeOffset UpdatedAtUtc { get; init; }
 
     /// <summary>
     /// Verze záznamu pro optimistic concurrency. Nový úkol má 0, každé úspěšné
@@ -48,27 +54,7 @@ public sealed class TodoItem
     /// a novou verzi vrátí v uloženém úkolu; úkol, který se metodě předal, si ponechá původní verzi.
     /// Úkoly ze souboru uloženého před zavedením verzí mají 0.
     /// </summary>
-    public int Version { get; set; }
-
-    /// <summary>
-    /// Vytvoří hlubokou kopii entity. In-memory repozitář ji používá proto,
-    /// aby volající nemohl omylem změnit uložený stav mimo repozitář
-    /// (u databázového úložiště tuto roli plní mapování na řádky tabulky).
-    /// </summary>
-    public TodoItem Clone() => new()
-    {
-        Id = Id,
-        UserId = UserId,
-        Title = Title,
-        Description = Description,
-        Priority = Priority,
-        IsCompleted = IsCompleted,
-        DueAtUtc = DueAtUtc,
-        CreatedAtUtc = CreatedAtUtc,
-        CompletedAtUtc = CompletedAtUtc,
-        UpdatedAtUtc = UpdatedAtUtc,
-        Version = Version
-    };
+    public int Version { get; init; }
 
     /// <summary>
     /// Vrátí novou instanci, která je dokončená. Pravidlo "hotový úkol má čas dokončení" tak
@@ -78,15 +64,14 @@ public sealed class TodoItem
     /// <param name="nowUtc">Aktuální čas (UTC); uloží se do <see cref="UpdatedAtUtc"/>.</param>
     public TodoItem Complete(DateTimeOffset nowUtc)
     {
-        var completed = Clone();
-        if (!IsCompleted)
-        {
-            completed.CompletedAtUtc = nowUtc;
-        }
+        var completedAtUtc = IsCompleted ? CompletedAtUtc : nowUtc;
 
-        completed.IsCompleted = true;
-        completed.UpdatedAtUtc = nowUtc;
-        return completed;
+        return this with
+        {
+            IsCompleted = true,
+            CompletedAtUtc = completedAtUtc,
+            UpdatedAtUtc = nowUtc
+        };
     }
 
     /// <summary>
@@ -94,14 +79,12 @@ public sealed class TodoItem
     /// nesmí nést čas, kdy byl hotový. Původní instance se nemění.
     /// </summary>
     /// <param name="nowUtc">Aktuální čas (UTC); uloží se do <see cref="UpdatedAtUtc"/>.</param>
-    public TodoItem Reopen(DateTimeOffset nowUtc)
+    public TodoItem Reopen(DateTimeOffset nowUtc) => this with
     {
-        var reopened = Clone();
-        reopened.IsCompleted = false;
-        reopened.CompletedAtUtc = null;
-        reopened.UpdatedAtUtc = nowUtc;
-        return reopened;
-    }
+        IsCompleted = false,
+        CompletedAtUtc = null,
+        UpdatedAtUtc = nowUtc
+    };
 
     /// <summary>
     /// Vrátí novou instanci s upravenými poli, která smí měnit uživatel. Stav dokončení,
@@ -116,12 +99,13 @@ public sealed class TodoItem
     {
         ArgumentNullException.ThrowIfNull(title);
 
-        var edited = Clone();
-        edited.Title = title;
-        edited.Description = description;
-        edited.Priority = priority;
-        edited.DueAtUtc = dueAtUtc;
-        edited.UpdatedAtUtc = nowUtc;
-        return edited;
+        return this with
+        {
+            Title = title,
+            Description = description,
+            Priority = priority,
+            DueAtUtc = dueAtUtc,
+            UpdatedAtUtc = nowUtc
+        };
     }
 }

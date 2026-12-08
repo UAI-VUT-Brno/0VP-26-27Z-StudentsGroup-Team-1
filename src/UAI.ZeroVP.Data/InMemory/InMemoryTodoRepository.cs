@@ -163,12 +163,11 @@ public sealed class InMemoryTodoRepository : ITodoRepository
             }
 
             // Novou verzi dostane jen uložená kopie; vstup volajícího zůstane, jak byl.
-            replacement = item.Clone();
-            replacement.Version = existing.Version + 1;
+            replacement = item with { Version = existing.Version + 1 };
             _items[item.Id] = replacement;
         }
 
-        // Vrací se další kopie, aby volající změnou výsledku nezměnil uložený úkol.
+        // Stejně jako ostatní metody vrací kopii, ne instanci uloženou ve slovníku.
         return Task.FromResult<TodoItem?>(replacement.Clone());
     }
 

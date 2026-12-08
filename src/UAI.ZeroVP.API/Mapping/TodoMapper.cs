@@ -62,12 +62,7 @@ public static class TodoMapper
         };
 
         return WeeklySchedule.GetDueDates(firstDueAtUtc, request.RepeatCount)
-            .Select(dueAtUtc =>
-            {
-                var entity = template.ToEntity(nowUtc);
-                entity.DueAtUtc = dueAtUtc;
-                return entity;
-            })
+            .Select(dueAtUtc => template.ToEntity(nowUtc) with { DueAtUtc = dueAtUtc })
             .ToList();
     }
 

@@ -4,7 +4,7 @@ using UAI.ZeroVP.DTO;
 namespace UAI.ZeroVP.Tests.Data;
 
 /// <summary>
-/// Klonování entity. Na <see cref="TodoItem.Clone"/> stojí in-memory repozitář:
+/// Klonování entity. Na <see cref="TodoItemExtensions.Clone"/> stojí in-memory repozitář:
 /// ukládá i vrací jen kopie, aby volající nemohl měnit uložený stav mimo něj.
 /// </summary>
 public sealed class TodoItemTests
@@ -50,7 +50,7 @@ public sealed class TodoItemTests
     public void Clone_CopiesEveryPublicProperty()
     {
         // Pojistka pro budoucí změny: přibude-li do entity nová vlastnost,
-        // test selže, dokud ji nedoplníme do CreateFullyPopulatedItem i do Clone().
+        // test selže, dokud ji nedoplníme do CreateFullyPopulatedItem. Clone ji přes with { } zkopíruje sám.
         var original = CreateFullyPopulatedItem();
 
         var clone = original.Clone();
@@ -83,13 +83,16 @@ public sealed class TodoItemTests
         var original = CreateFullyPopulatedItem();
         var clone = original.Clone();
 
-        clone.Title = "Změněný název";
-        clone.Description = null;
-        clone.Priority = TodoPriority.Low;
-        clone.IsCompleted = false;
-        clone.DueAtUtc = null;
-        clone.CompletedAtUtc = null;
-        clone.UpdatedAtUtc = CreatedAt.AddDays(1);
+        var changed = clone with
+        {
+            Title = "Změněný název",
+            Description = null,
+            Priority = TodoPriority.Low,
+            IsCompleted = false,
+            DueAtUtc = null,
+            CompletedAtUtc = null,
+            UpdatedAtUtc = CreatedAt.AddDays(1)
+        };
 
         Assert.Equal("Napsat Dockerfile", original.Title);
         Assert.Equal("Vícefázový build.", original.Description);

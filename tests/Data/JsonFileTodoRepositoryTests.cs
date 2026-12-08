@@ -70,7 +70,7 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         var deleted = CreateItem("Smaže se");
         await instanceA.AddRangeAsync([kept, deleted]);
 
-        kept.IsCompleted = true;
+        kept = kept with { IsCompleted = true };
         Assert.NotNull(await instanceB.UpdateAsync(kept));
         Assert.True(await instanceB.DeleteAsync(deleted.Id));
 
@@ -90,10 +90,10 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         var readByA = (await instanceA.GetByIdAsync(item.Id))!;
         var readByB = (await instanceB.GetByIdAsync(item.Id))!;
 
-        readByA.Title = "Změna z instance A";
+        readByA = readByA with { Title = "Změna z instance A" };
         Assert.NotNull(await instanceA.UpdateAsync(readByA));
 
-        readByB.Title = "Změna z instance B";
+        readByB = readByB with { Title = "Změna z instance B" };
         await Assert.ThrowsAsync<TodoConcurrencyException>(() => instanceB.UpdateAsync(readByB));
 
         var stored = (await instanceB.GetByIdAsync(item.Id))!;
@@ -114,7 +114,7 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         var item = (await repository.GetByIdAsync(id))!;
         Assert.Equal(0, item.Version);
 
-        item.Title = "Upravený starý úkol";
+        item = item with { Title = "Upravený starý úkol" };
         Assert.NotNull(await repository.UpdateAsync(item));
         Assert.Equal(1, (await repository.GetByIdAsync(id))!.Version);
     }
@@ -162,7 +162,7 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         Assert.NotNull(await instanceA.GetByIdAsync(item.Id));
 
         var readByB = (await instanceB.GetByIdAsync(item.Id))!;
-        readByB.Title = "Změna z instance B";
+        readByB = readByB with { Title = "Změna z instance B" };
         await instanceB.UpdateAsync(readByB);
 
         Assert.Equal("Změna z instance B", (await instanceA.GetByIdAsync(item.Id))!.Title);
@@ -175,10 +175,10 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         var item = CreateItem("Původní");
         await repository.AddAsync(item);
         var stale = item.Clone();
-        item.Title = "Uloženo";
+        item = item with { Title = "Uloženo" };
         await repository.UpdateAsync(item);
 
-        stale.Title = "Neuloží se";
+        stale = stale with { Title = "Neuloží se" };
         await Assert.ThrowsAsync<TodoConcurrencyException>(() => repository.UpdateAsync(stale));
 
         Assert.Equal("Uloženo", (await repository.GetByIdAsync(item.Id))!.Title);
@@ -195,7 +195,7 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
 
         var saved = await repository.UpdateAsync(item);
         Assert.NotNull(saved);
-        saved.Title = "Změněno bez UpdateAsync";
+        var changed = saved with { Title = "Změněno bez UpdateAsync" };
 
         var stored = await repository.GetByIdAsync(item.Id);
         Assert.NotNull(stored);
