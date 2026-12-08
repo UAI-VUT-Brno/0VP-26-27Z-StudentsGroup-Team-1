@@ -189,9 +189,9 @@ public sealed class TodosController : ControllerBase
             return ConflictTodo(id, expectedVersion, entity.Version);
         }
 
-        request.ApplyTo(entity, _timeProvider.GetUtcNow());
+        var updated = request.ApplyTo(entity, _timeProvider.GetUtcNow());
 
-        return await SaveAsync(entity, cancellationToken);
+        return await SaveAsync(updated, cancellationToken);
     }
 
     /// <summary>Označí úkol za dokončený.</summary>
@@ -213,9 +213,9 @@ public sealed class TodosController : ControllerBase
             return NotFoundTodo(id);
         }
 
-        entity.SetCompletionState(isCompleted: true, _timeProvider.GetUtcNow());
+        var completed = entity.Complete(_timeProvider.GetUtcNow());
 
-        return await SaveAsync(entity, cancellationToken);
+        return await SaveAsync(completed, cancellationToken);
     }
 
     /// <summary>Smaže úkol.</summary>
