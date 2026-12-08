@@ -118,7 +118,7 @@ if (rateLimiting.Enabled)
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
             // /health se neomezuje: HEALTHCHECK Dockeru nesmí kontejner shodit kvůli limitu.
-            context.Request.Path.StartsWithSegments("/health")
+            context.Request.Path.StartsWithSegments(HealthEndpoint.Path)
                 ? RateLimitPartition.GetNoLimiter("health")
                 : RateLimitPartition.GetFixedWindowLimiter(
                     context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -236,7 +236,7 @@ app.UseSerilogRequestLogging(options =>
             return LogEventLevel.Warning;
         }
 
-        if (httpContext.Request.Path.StartsWithSegments("/health"))
+        if (httpContext.Request.Path.StartsWithSegments(HealthEndpoint.Path))
         {
             return LogEventLevel.Verbose;
         }
@@ -269,7 +269,7 @@ if (swaggerEnabled)
     });
 }
 
-app.MapHealthChecks("/health");
+app.MapHealthChecks(HealthEndpoint.Path);
 app.MapControllers();
 
 if (mcpEnabled)
