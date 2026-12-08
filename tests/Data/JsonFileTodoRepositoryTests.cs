@@ -71,7 +71,7 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         await instanceA.AddRangeAsync([kept, deleted]);
 
         kept.IsCompleted = true;
-        Assert.True(await instanceB.UpdateAsync(kept));
+        Assert.NotNull(await instanceB.UpdateAsync(kept));
         Assert.True(await instanceB.DeleteAsync(deleted.Id));
 
         var remaining = Assert.Single(await instanceA.GetAllAsync());
@@ -91,7 +91,7 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         var readByB = (await instanceB.GetByIdAsync(item.Id))!;
 
         readByA.Title = "Změna z instance A";
-        Assert.True(await instanceA.UpdateAsync(readByA));
+        Assert.NotNull(await instanceA.UpdateAsync(readByA));
 
         readByB.Title = "Změna z instance B";
         await Assert.ThrowsAsync<TodoConcurrencyException>(() => instanceB.UpdateAsync(readByB));
@@ -115,8 +115,22 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         Assert.Equal(0, item.Version);
 
         item.Title = "Upravený starý úkol";
-        Assert.True(await repository.UpdateAsync(item));
+        Assert.NotNull(await repository.UpdateAsync(item));
         Assert.Equal(1, (await repository.GetByIdAsync(id))!.Version);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_Success_DoesNotChangeInput()
+    {
+        var repository = CreateRepository();
+        var item = CreateItem();
+        await repository.AddAsync(item);
+
+        var saved = await repository.UpdateAsync(item);
+
+        Assert.NotNull(saved);
+        Assert.NotSame(item, saved);
+        Assert.Equal(0, item.Version);
     }
 
     #endregion
@@ -169,6 +183,23 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
 
         Assert.Equal("Uloženo", (await repository.GetByIdAsync(item.Id))!.Title);
         Assert.Equal("Uloženo", (await CreateRepository().GetByIdAsync(item.Id))!.Title);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ModifyingResult_DoesNotChangeTheSnapshot()
+    {
+        // Další čtení stejné instance jde ze snímku; vrácený úkol na něj nesmí být navázaný.
+        var repository = CreateRepository();
+        var item = CreateItem("Původní");
+        await repository.AddAsync(item);
+
+        var saved = await repository.UpdateAsync(item);
+        Assert.NotNull(saved);
+        saved.Title = "Změněno bez UpdateAsync";
+
+        var stored = await repository.GetByIdAsync(item.Id);
+        Assert.NotNull(stored);
+        Assert.Equal("Původní", stored.Title);
     }
 
     [Fact]

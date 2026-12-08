@@ -434,7 +434,7 @@ public sealed class InMemoryTodoRepositoryTests
     #region Aktualizace
 
     [Fact]
-    public async Task UpdateAsync_ExistingItem_ReturnsTrueAndStoresChanges()
+    public async Task UpdateAsync_ExistingItem_ReturnsSavedTaskAndStoresChanges()
     {
         var repository = CreateEmptyRepository();
         var item = CreateItem("Původní");
@@ -444,20 +444,20 @@ public sealed class InMemoryTodoRepositoryTests
         item.Priority = TodoPriority.High;
         var updated = await repository.UpdateAsync(item);
 
-        Assert.True(updated);
+        Assert.NotNull(updated);
         var stored = await repository.GetByIdAsync(item.Id);
         Assert.Equal("Nový název", stored!.Title);
         Assert.Equal(TodoPriority.High, stored.Priority);
     }
 
     [Fact]
-    public async Task UpdateAsync_UnknownItem_ReturnsFalseAndDoesNotAddIt()
+    public async Task UpdateAsync_UnknownItem_ReturnsNullAndDoesNotAddIt()
     {
         var repository = CreateEmptyRepository();
 
         var updated = await repository.UpdateAsync(CreateItem());
 
-        Assert.False(updated);
+        Assert.Null(updated);
         Assert.Equal(0, await repository.CountAsync());
     }
 
@@ -488,7 +488,7 @@ public sealed class InMemoryTodoRepositoryTests
     {
         // Všechny změny vycházejí ze stejné načtené verze. Uložit se smí jen jedna,
         // ostatní dostanou konflikt – jinak by se změny tiše přepisovaly (lost update).
-        // Žádná nesmí vrátit false: v API by to byla falešná 404.
+        // Žádná nesmí vrátit null: v API by to byla falešná 404.
         var repository = CreateEmptyRepository();
         var item = CreateItem();
         await repository.AddAsync(item);
@@ -499,7 +499,7 @@ public sealed class InMemoryTodoRepositoryTests
             copy.Title = $"Verze {i}";
             try
             {
-                return await repository.UpdateAsync(copy) ? "updated" : "not found";
+                return await repository.UpdateAsync(copy) is not null ? "updated" : "not found";
             }
             catch (TodoConcurrencyException)
             {
@@ -513,17 +513,50 @@ public sealed class InMemoryTodoRepositoryTests
     }
 
     [Fact]
-    public async Task UpdateAsync_Success_IncrementsVersionInStoreAndInInput()
+    public async Task UpdateAsync_Success_IncrementsVersionInStoreAndInResult()
     {
         var repository = CreateEmptyRepository();
         var item = CreateItem();
         await repository.AddAsync(item);
 
-        Assert.True(await repository.UpdateAsync(item));
-        Assert.True(await repository.UpdateAsync(item));
+        // Druhá změna vychází z vráceného úkolu – jen ten nese novou verzi.
+        var first = await repository.UpdateAsync(item);
+        Assert.NotNull(first);
+        var second = await repository.UpdateAsync(first);
+        Assert.NotNull(second);
 
-        Assert.Equal(2, item.Version);
+        Assert.Equal(2, second.Version);
         Assert.Equal(2, (await repository.GetByIdAsync(item.Id))!.Version);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_Success_DoesNotChangeInput()
+    {
+        var repository = CreateEmptyRepository();
+        var item = CreateItem();
+        await repository.AddAsync(item);
+
+        var saved = await repository.UpdateAsync(item);
+
+        Assert.NotNull(saved);
+        Assert.NotSame(item, saved);
+        Assert.Equal(0, item.Version);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ModifyingResult_DoesNotChangeStoredItem()
+    {
+        var repository = CreateEmptyRepository();
+        var item = CreateItem("Původní");
+        await repository.AddAsync(item);
+
+        var saved = await repository.UpdateAsync(item);
+        Assert.NotNull(saved);
+        saved.Title = "Změněno bez UpdateAsync";
+
+        var stored = await repository.GetByIdAsync(item.Id);
+        Assert.NotNull(stored);
+        Assert.Equal("Původní", stored.Title);
     }
 
     [Fact]

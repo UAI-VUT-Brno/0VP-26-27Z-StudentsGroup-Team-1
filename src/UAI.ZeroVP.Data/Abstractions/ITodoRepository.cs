@@ -28,16 +28,21 @@ public interface ITodoRepository
     Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Přepíše existující úkol. Vrací <c>false</c>, pokud záznam neexistuje.
+    /// Přepíše existující úkol a vrátí ho tak, jak se uložil. Předaný <paramref name="item"/>
+    /// se nemění – výsledek uložení nese jen vrácený úkol, ne skrytá změna vstupu.
     /// <para>
     /// Optimistic concurrency: <see cref="TodoItem.Version"/> v <paramref name="item"/> musí odpovídat
     /// uložené verzi, jinak metoda vyhodí <see cref="TodoConcurrencyException"/> a nic nezmění.
-    /// Po úspěchu se verze zvýší o jedna – v úložišti i v <paramref name="item"/>.
+    /// Po úspěchu se verze v úložišti zvýší o jedna a vrácený úkol ji už nese.
     /// Porovnání a zápis proběhnou atomicky, takže se dvě souběžné změny nepřepíšou.
     /// </para>
     /// </summary>
+    /// <returns>
+    /// Uložený úkol s novou verzí – kopie, jejíž změna uložený stav neovlivní –
+    /// nebo <c>null</c>, pokud záznam neexistuje.
+    /// </returns>
     /// <exception cref="TodoConcurrencyException">Úkol mezitím změnil někdo jiný.</exception>
-    Task<bool> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default);
+    Task<TodoItem?> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default);
 
     /// <summary>Smaže úkol. Vrací <c>false</c>, pokud záznam neexistuje.</summary>
     Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default);

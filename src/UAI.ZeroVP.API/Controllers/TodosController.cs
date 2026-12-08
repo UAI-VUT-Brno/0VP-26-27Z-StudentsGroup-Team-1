@@ -249,13 +249,16 @@ public sealed class TodosController : ControllerBase
     /// <summary>
     /// Uloží změněný úkol. Úložiště porovná verzi a zápis atomicky: když úkol mezi načtením
     /// a uložením změnil jiný požadavek (nebo jiná instance API), vrátí se 409 místo tichého přepsání.
+    /// Odpověď 200 se sestaví z úkolu, který vrátilo úložiště – jen ten nese novou verzi.
     /// </summary>
     private async Task<ActionResult<TodoItemDto>> SaveAsync(TodoItem entity, CancellationToken cancellationToken)
     {
         try
         {
-            return await _repository.UpdateAsync(entity, cancellationToken)
-                ? Ok(entity.ToDto())
+            var saved = await _repository.UpdateAsync(entity, cancellationToken);
+
+            return saved is not null
+                ? Ok(saved.ToDto())
                 : NotFoundTodo(entity.Id);
         }
         catch (TodoConcurrencyException exception)

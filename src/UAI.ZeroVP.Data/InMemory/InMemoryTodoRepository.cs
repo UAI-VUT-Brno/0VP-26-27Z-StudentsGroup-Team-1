@@ -141,16 +141,18 @@ public sealed class InMemoryTodoRepository : ITodoRepository
     }
 
     /// <inheritdoc />
-    public Task<bool> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default)
+    public Task<TodoItem?> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(item);
         cancellationToken.ThrowIfCancellationRequested();
+
+        TodoItem replacement;
 
         lock (_gate)
         {
             if (!_items.TryGetValue(item.Id, out var existing))
             {
-                return Task.FromResult(false);
+                return Task.FromResult<TodoItem?>(null);
             }
 
             // Optimistic concurrency: změna musí vycházet z právě uložené verze.
@@ -160,15 +162,14 @@ public sealed class InMemoryTodoRepository : ITodoRepository
                 throw new TodoConcurrencyException(item.Id, item.Version, existing.Version);
             }
 
-            var replacement = item.Clone();
+            // Novou verzi dostane jen uložená kopie; vstup volajícího zůstane, jak byl.
+            replacement = item.Clone();
             replacement.Version = existing.Version + 1;
             _items[item.Id] = replacement;
-
-            // Volající drží dál svou instanci; s novou verzí může pokračovat další změnou.
-            item.Version = replacement.Version;
         }
 
-        return Task.FromResult(true);
+        // Vrací se další kopie, aby volající změnou výsledku nezměnil uložený úkol.
+        return Task.FromResult<TodoItem?>(replacement.Clone());
     }
 
     /// <inheritdoc />

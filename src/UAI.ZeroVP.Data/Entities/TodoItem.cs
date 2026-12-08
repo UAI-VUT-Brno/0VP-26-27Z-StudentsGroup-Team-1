@@ -44,7 +44,8 @@ public sealed class TodoItem
 
     /// <summary>
     /// Verze záznamu pro optimistic concurrency. Nový úkol má 0, každé úspěšné
-    /// <see cref="Abstractions.ITodoRepository.UpdateAsync"/> ji zvýší o jedna.
+    /// <see cref="Abstractions.ITodoRepository.UpdateAsync"/> ji v úložišti zvýší o jedna
+    /// a novou verzi vrátí v uloženém úkolu; úkol, který se metodě předal, si ponechá původní verzi.
     /// Úkoly ze souboru uloženého před zavedením verzí mají 0.
     /// </summary>
     public int Version { get; set; }
