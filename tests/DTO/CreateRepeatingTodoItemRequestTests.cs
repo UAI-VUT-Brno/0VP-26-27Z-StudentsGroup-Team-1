@@ -185,4 +185,16 @@ public sealed class CreateRepeatingTodoItemRequestTests
 
         AssertSingleErrorFor(request, nameof(CreateRepeatingTodoItemRequest.RepeatCount));
     }
+
+    // Kritérium: hláška, kterou klient dostane, zůstává i se zástupnými symboly {1}/{2} slovo od slova stejná.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(53)]
+    public void Validate_RepeatCountOutOfRange_ReturnsUnchangedMessage(int repeatCount)
+    {
+        var request = CreateValidRequest() with { RepeatCount = repeatCount };
+
+        var error = Assert.Single(Validate(request));
+        Assert.Equal("Počet opakování musí být 1 až 52.", error.ErrorMessage);
+    }
 }

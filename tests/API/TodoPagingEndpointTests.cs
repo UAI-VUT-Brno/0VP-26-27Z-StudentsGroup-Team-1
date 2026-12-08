@@ -49,6 +49,19 @@ public sealed class TodoPagingEndpointTests : IClassFixture<ApiTestFactory>
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    // Kritérium: hláška, kterou klient dostane, zůstává i se zástupnými symboly {1}/{2} slovo od slova stejná.
+    [Theory]
+    [InlineData("take=0")]
+    [InlineData("take=1001")]
+    public async Task GetAll_TakeOutOfRange_ReturnsUnchangedMessage(string query)
+    {
+        using var response = await _client.GetAsync($"/api/todos?{query}");
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        var messages = json.RootElement.GetProperty("errors").GetProperty("take");
+        Assert.Equal("Parametr take musí být 1 až 1000.", Assert.Single(messages.EnumerateArray()).GetString());
+    }
+
     private async Task EnsureFiveTodosAsync()
     {
         var existing = await GetTitlesAsync($"/api/todos?userId={UserId}");

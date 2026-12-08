@@ -71,7 +71,7 @@ public sealed record CreateRepeatingTodoItemRequest : IValidatableObject
 
     /// <summary>Počet dalších týdenních opakování po prvním výskytu, 1–52. Hodnota 3 vytvoří čtyři úkoly.</summary>
     /// <example>3</example>
-    [Range(MinRepeatCount, MaxRepeatCount, ErrorMessage = "Počet opakování musí být 1 až 52.")]
+    [Range(MinRepeatCount, MaxRepeatCount, ErrorMessage = "Počet opakování musí být {1} až {2}.")]
     public int RepeatCount { get; init; }
 
     /// <summary>
