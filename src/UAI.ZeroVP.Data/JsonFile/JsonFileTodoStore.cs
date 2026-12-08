@@ -95,7 +95,7 @@ public sealed class JsonFileTodoStore
     {
         ArgumentNullException.ThrowIfNull(items);
 
-        var list = items.ToList();
+        var tasksToSave = items.ToList();
 
         var directory = Path.GetDirectoryName(Path.GetFullPath(_filePath));
         if (!string.IsNullOrEmpty(directory))
@@ -104,10 +104,10 @@ public sealed class JsonFileTodoStore
         }
 
         var tempPath = _filePath + ".tmp";
-        File.WriteAllText(tempPath, JsonSerializer.Serialize(list, SerializerOptions));
+        File.WriteAllText(tempPath, JsonSerializer.Serialize(tasksToSave, SerializerOptions));
         File.Move(tempPath, _filePath, overwrite: true);
 
-        _logger.LogDebug("Saved {Count} tasks to {FilePath}.", list.Count, _filePath);
+        _logger.LogDebug("Saved {Count} tasks to {FilePath}.", tasksToSave.Count, _filePath);
     }
 
     /// <summary>
