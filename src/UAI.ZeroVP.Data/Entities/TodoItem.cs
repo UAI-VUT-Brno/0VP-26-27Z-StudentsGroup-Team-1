@@ -68,4 +68,59 @@ public sealed class TodoItem
         UpdatedAtUtc = UpdatedAtUtc,
         Version = Version
     };
+
+    /// <summary>
+    /// Vrátí novou instanci, která je dokončená. Pravidlo "hotový úkol má čas dokončení" tak
+    /// platí přímo v entitě. Už dokončený úkol si ponechá původní <see cref="CompletedAtUtc"/>,
+    /// aby opakované dokončení nepřepsalo, kdy byl úkol skutečně hotový. Původní instance se nemění.
+    /// </summary>
+    /// <param name="nowUtc">Aktuální čas (UTC); uloží se do <see cref="UpdatedAtUtc"/>.</param>
+    public TodoItem Complete(DateTimeOffset nowUtc)
+    {
+        var completed = Clone();
+        if (!IsCompleted)
+        {
+            completed.CompletedAtUtc = nowUtc;
+        }
+
+        completed.IsCompleted = true;
+        completed.UpdatedAtUtc = nowUtc;
+        return completed;
+    }
+
+    /// <summary>
+    /// Vrátí novou instanci, která není dokončená a nemá čas dokončení – nedokončený úkol
+    /// nesmí nést čas, kdy byl hotový. Původní instance se nemění.
+    /// </summary>
+    /// <param name="nowUtc">Aktuální čas (UTC); uloží se do <see cref="UpdatedAtUtc"/>.</param>
+    public TodoItem Reopen(DateTimeOffset nowUtc)
+    {
+        var reopened = Clone();
+        reopened.IsCompleted = false;
+        reopened.CompletedAtUtc = null;
+        reopened.UpdatedAtUtc = nowUtc;
+        return reopened;
+    }
+
+    /// <summary>
+    /// Vrátí novou instanci s upravenými poli, která smí měnit uživatel. Stav dokončení,
+    /// identita, uživatel a verze zůstávají. Původní instance se nemění.
+    /// </summary>
+    /// <param name="title">Nový název.</param>
+    /// <param name="description">Nový popis, nebo <c>null</c> pro úkol bez popisu.</param>
+    /// <param name="priority">Nová priorita.</param>
+    /// <param name="dueAtUtc">Nový termín (UTC), nebo <c>null</c> pro úkol bez termínu.</param>
+    /// <param name="nowUtc">Aktuální čas (UTC); uloží se do <see cref="UpdatedAtUtc"/>.</param>
+    public TodoItem Edit(string title, string? description, TodoPriority priority, DateTimeOffset? dueAtUtc, DateTimeOffset nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+
+        var edited = Clone();
+        edited.Title = title;
+        edited.Description = description;
+        edited.Priority = priority;
+        edited.DueAtUtc = dueAtUtc;
+        edited.UpdatedAtUtc = nowUtc;
+        return edited;
+    }
 }
