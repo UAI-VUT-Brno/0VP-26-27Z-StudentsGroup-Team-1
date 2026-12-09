@@ -170,12 +170,23 @@ public sealed class InMemoryTodoRepository : ITodoRepository
     }
 
     /// <inheritdoc />
-    public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+    public Task<bool> DeleteAsync(Guid id, int? expectedVersion = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         lock (_gate)
         {
+            if (!_items.TryGetValue(id, out var existing))
+            {
+                return Task.FromResult(false);
+            }
+
+            // Optimistic concurrency: smazat se smí jen úkol, který se od načtení nezměnil.
+            if (expectedVersion is { } version && existing.Version != version)
+            {
+                throw new TodoConcurrencyException(id, version, existing.Version);
+            }
+
             return Task.FromResult(_items.Remove(id));
         }
     }

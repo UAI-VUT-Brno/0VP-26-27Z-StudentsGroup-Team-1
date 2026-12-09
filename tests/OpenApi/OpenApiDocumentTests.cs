@@ -69,9 +69,9 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
     [InlineData("POST", "/api/todos", "201 400 415 429 500")]
     [InlineData("POST", "/api/todos/repeat", "201 400 415 429 500")]
     [InlineData("GET", "/api/todos/{id}", "200 404 429 500")]
-    [InlineData("PUT", "/api/todos/{id}", "200 400 404 409 415 429 500")]
-    [InlineData("PATCH", "/api/todos/{id}", "200 400 404 409 415 429 500")]
-    [InlineData("DELETE", "/api/todos/{id}", "204 404 429 500")]
+    [InlineData("PUT", "/api/todos/{id}", "200 400 404 409 412 415 429 500")]
+    [InlineData("PATCH", "/api/todos/{id}", "200 400 404 409 412 415 429 500")]
+    [InlineData("DELETE", "/api/todos/{id}", "204 404 412 429 500")]
     [InlineData("POST", "/api/todos/{id}/complete", "200 404 409 429 500")]
     [InlineData("GET", "/api/info", "200 429 500")]
     [InlineData("GET", "/health", "200 503")]
@@ -93,6 +93,33 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
         var operation = GetOperation(await LoadDocumentAsync(), method, path);
 
         Assert.Equal(deprecated, operation.Deprecated);
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/todos/{id}", "200")]
+    [InlineData("POST", "/api/todos", "201")]
+    [InlineData("PUT", "/api/todos/{id}", "200")]
+    [InlineData("PATCH", "/api/todos/{id}", "200")]
+    [InlineData("POST", "/api/todos/{id}/complete", "200")]
+    public async Task Response_WithOneTask_DocumentsETagHeader(string method, string path, string statusCode)
+    {
+        var response = GetOperation(await LoadDocumentAsync(), method, path).Responses![statusCode];
+
+        Assert.True(response.Headers!.TryGetValue("ETag", out var header), $"{method} {path} {statusCode} neuvádí ETag.");
+        Assert.True(header!.Required);
+    }
+
+    [Theory]
+    [InlineData("PUT", "/api/todos/{id}")]
+    [InlineData("PATCH", "/api/todos/{id}")]
+    [InlineData("DELETE", "/api/todos/{id}")]
+    public async Task Operation_ThatChangesOneTask_DocumentsOptionalIfMatchHeader(string method, string path)
+    {
+        var operation = GetOperation(await LoadDocumentAsync(), method, path);
+
+        var ifMatch = Assert.Single(operation.Parameters!, parameter => parameter.Name == "If-Match");
+        Assert.Equal(ParameterLocation.Header, ifMatch.In);
+        Assert.False(ifMatch.Required);
     }
 
     [Fact]
@@ -317,6 +344,34 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
     }
 
     [Fact]
+    public async Task FailedPreconditions_MatchDocument()
+    {
+        var document = await LoadDocumentAsync();
+        const string body = "{\"userId\":\"jan.novak\",\"title\":\"Napsat Dockerfile\"}";
+
+        using var created = await SendAsync(_client, "POST", "/api/todos", body, "application/json");
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var url = created.Headers.Location!.AbsolutePath;
+
+        (string Method, string? Body)[] requests = [("PUT", body), ("PATCH", "{\"isCompleted\":true}"), ("DELETE", null)];
+
+        foreach (var (method, requestBody) in requests)
+        {
+            using var request = new HttpRequestMessage(new HttpMethod(method), url);
+            if (requestBody is not null)
+            {
+                request.Content = new StringContent(requestBody, Encoding.UTF8, "application/json");
+            }
+
+            request.Headers.TryAddWithoutValidation("If-Match", "\"99\"");
+            using var response = await _client.SendAsync(request);
+
+            Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
+            await AssertDocumentedAsync(document, method, "/api/todos/{id}", response);
+        }
+    }
+
+    [Fact]
     public async Task UnhandledException_ReturnsDocumentedServerError()
     {
         var document = await LoadDocumentAsync();
@@ -415,7 +470,7 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
 
         public Task<TodoItem?> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default) => throw Failure();
 
-        public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) => throw Failure();
+        public Task<bool> DeleteAsync(Guid id, int? expectedVersion = null, CancellationToken cancellationToken = default) => throw Failure();
 
         public Task<int> CountAsync(CancellationToken cancellationToken = default) => throw Failure();
     }

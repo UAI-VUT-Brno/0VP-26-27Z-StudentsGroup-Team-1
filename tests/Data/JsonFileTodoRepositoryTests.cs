@@ -108,6 +108,23 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_FromStaleVersionInAnotherInstance_ThrowsAndKeepsTheTask()
+    {
+        // Instance B načte úkol, instance A ho změní. B pak nesmí smazat úkol, jehož změnu neviděla.
+        var instanceA = CreateRepository();
+        var instanceB = CreateRepository();
+        var item = CreateItem("Původní");
+        await instanceA.AddAsync(item);
+        var readByB = (await instanceB.GetByIdAsync(item.Id))!;
+        Assert.NotNull(await instanceA.UpdateAsync(item with { Title = "Změna z instance A" }));
+
+        await Assert.ThrowsAsync<TodoConcurrencyException>(
+            () => instanceB.DeleteAsync(item.Id, expectedVersion: readByB.Version));
+
+        Assert.NotNull(await instanceA.GetByIdAsync(item.Id));
+    }
+
+    [Fact]
     public async Task Load_FileWithoutVersion_StartsAtVersionZero()
     {
         // Soubor uložený před zavedením verzí pole "version" nemá.

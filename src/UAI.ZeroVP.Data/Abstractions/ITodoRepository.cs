@@ -44,8 +44,19 @@ public interface ITodoRepository
     /// <exception cref="TodoConcurrencyException">Úkol mezitím změnil někdo jiný.</exception>
     Task<TodoItem?> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default);
 
-    /// <summary>Smaže úkol. Vrací <c>false</c>, pokud záznam neexistuje.</summary>
-    Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Smaže úkol. Vrací <c>false</c>, pokud záznam neexistuje.
+    /// <para>
+    /// S <paramref name="expectedVersion"/> se úkol smaže, jen pokud má právě tuto verzi; jinak metoda
+    /// vyhodí <see cref="TodoConcurrencyException"/> a nic nesmaže. Porovnání a smazání proběhnou atomicky,
+    /// takže se nesmaže úkol, který mezitím změnil někdo jiný.
+    /// </para>
+    /// </summary>
+    /// <param name="id">Identifikátor úkolu.</param>
+    /// <param name="expectedVersion">Verze, kterou musí úkol mít, nebo <c>null</c> pro smazání bez kontroly.</param>
+    /// <param name="cancellationToken">Token pro zrušení operace.</param>
+    /// <exception cref="TodoConcurrencyException">Úkol má jinou verzi než <paramref name="expectedVersion"/>.</exception>
+    Task<bool> DeleteAsync(Guid id, int? expectedVersion = null, CancellationToken cancellationToken = default);
 
     /// <summary>Vrátí počet všech uložených úkolů bez ohledu na uživatele a stav dokončení.</summary>
     Task<int> CountAsync(CancellationToken cancellationToken = default);

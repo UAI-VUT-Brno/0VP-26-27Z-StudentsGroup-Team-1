@@ -642,6 +642,40 @@ public sealed class InMemoryTodoRepositoryTests
     }
 
     [Fact]
+    public async Task DeleteAsync_ExpectedVersionMatches_DeletesItem()
+    {
+        var repository = CreateEmptyRepository();
+        var item = await repository.AddAsync(CreateItem());
+
+        Assert.True(await repository.DeleteAsync(item.Id, expectedVersion: item.Version));
+
+        Assert.Null(await repository.GetByIdAsync(item.Id));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_StaleExpectedVersion_ThrowsAndKeepsItem()
+    {
+        var repository = CreateEmptyRepository();
+        var item = await repository.AddAsync(CreateItem());
+        var changed = await repository.UpdateAsync(item with { Title = "Cizí změna" });
+
+        var exception = await Assert.ThrowsAsync<TodoConcurrencyException>(
+            () => repository.DeleteAsync(item.Id, expectedVersion: item.Version));
+
+        Assert.Equal(item.Version, exception.ExpectedVersion);
+        Assert.Equal(changed!.Version, exception.ActualVersion);
+        Assert.NotNull(await repository.GetByIdAsync(item.Id));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_UnknownIdWithExpectedVersion_ReturnsFalse()
+    {
+        var repository = CreateEmptyRepository();
+
+        Assert.False(await repository.DeleteAsync(Guid.NewGuid(), expectedVersion: 0));
+    }
+
+    [Fact]
     public async Task CountAsync_ReflectsAddsAndDeletes()
     {
         var repository = CreateEmptyRepository();
@@ -665,7 +699,7 @@ public sealed class InMemoryTodoRepositoryTests
         { "Add", (repository, token) => repository.AddAsync(CreateItem(), token) },
         { "AddRange", (repository, token) => repository.AddRangeAsync([CreateItem()], token) },
         { "Update", (repository, token) => repository.UpdateAsync(CreateItem(), token) },
-        { "Delete", (repository, token) => repository.DeleteAsync(Guid.NewGuid(), token) },
+        { "Delete", (repository, token) => repository.DeleteAsync(Guid.NewGuid(), cancellationToken: token) },
         { "Count", (repository, token) => repository.CountAsync(token) }
     };
 

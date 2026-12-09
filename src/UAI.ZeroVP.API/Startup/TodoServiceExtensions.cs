@@ -180,6 +180,7 @@ public static class TodoServiceExtensions
             options.AddDocumentTransformer<HealthCheckDocumentTransformer>();
             options.AddOperationTransformer<ResponsesOperationTransformer>();
             options.AddOperationTransformer<DeprecatedOperationTransformer>();
+            options.AddOperationTransformer<ConditionalRequestsOperationTransformer>();
             options.AddSchemaTransformer<AssumeUtcDateTimeSchemaTransformer>();
         });
 

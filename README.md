@@ -100,10 +100,10 @@ Podrobnosti v [docs/multiple-instances.md](docs/multiple-instances.md).
 | `GET` | `/api/todos/{id}` | Detail úkolu |
 | `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location` |
 | `POST` | `/api/todos/repeat` | Založení týdně se opakujícího úkolu → `201 Created` se všemi výskyty |
-| `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu včetně termínu; s polem `version` vrátí při souběžné změně `409 Conflict` |
+| `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu včetně termínu; s hlavičkou `If-Match` vrátí při souběžné změně `412 Precondition Failed`, s polem `version` `409 Conflict` |
 | `PATCH` | `/api/todos/{id}` | Částečná změna úkolu: `{"isCompleted": true}` ho dokončí, `false` znovu otevře |
 | `POST` | `/api/todos/{id}/complete` | Zastaralé – totéž co `PATCH` s `{"isCompleted": true}`; zůstává kvůli stávajícím klientům |
-| `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content` |
+| `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content`; s hlavičkou `If-Match` jen v načtené verzi |
 | `GET` | `/api/info` | Jméno instance, hostname, prostředí, doba běhu, počet úkolů v úložišti |
 | `GET` | `/health` | Kontrola zdraví včetně úložiště (`200 Healthy` / `503 Unhealthy`) – použije ji `HEALTHCHECK` v Dockerfile |
 | `GET` | `/swagger` | Interaktivní dokumentace Swagger UI |
@@ -138,6 +138,13 @@ Když klient pošle v `PUT` načtenou `version` a úkol mezitím změnil někdo 
 `409 Conflict` a změnu neuloží – klient má úkol načíst znovu. Bez pole `version` se změna
 uloží nad aktuální verzí. I tak se dva souběžné zápisy nepřepíšou: úložiště porovná verzi
 a zápis atomicky a pozdější z nich dostane `409`.
+
+Standardní cesta HTTP je hlavička `ETag` a `If-Match` (RFC 9110). Každá odpověď s jedním úkolem
+(`GET`, `POST`, `PUT`, `PATCH /api/todos/{id}`) nese `ETag` s jeho verzí v uvozovkách, např. `"3"`.
+`PUT`, `PATCH` i `DELETE` s hlavičkou `If-Match: "3"` úkol změní nebo smažou, jen pokud má pořád
+verzi 3; jinak vrátí `412 Precondition Failed` a nic nezmění. `If-Match: *` připustí jakoukoli verzi,
+slabý ETag (`W/"3"`) neodpovídá nikdy. Na neexistující úkol vrátí požadavek s `If-Match` také `412`.
+Pole `version` v těle `PUT` funguje dál (`409`); když klient pošle obojí a hodnoty si odporují, dostane `400`.
 
 ### Týdně se opakující úkol
 

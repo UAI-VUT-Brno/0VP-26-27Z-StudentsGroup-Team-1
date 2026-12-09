@@ -87,8 +87,8 @@ public sealed class JsonFileTodoRepository : ITodoRepository
     }
 
     /// <inheritdoc />
-    public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
-        ExecuteAsync(repository => repository.DeleteAsync(id, cancellationToken), isWrite: true, cancellationToken);
+    public Task<bool> DeleteAsync(Guid id, int? expectedVersion = null, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(repository => repository.DeleteAsync(id, expectedVersion, cancellationToken), isWrite: true, cancellationToken);
 
     /// <inheritdoc />
     public Task<int> CountAsync(CancellationToken cancellationToken = default) =>
