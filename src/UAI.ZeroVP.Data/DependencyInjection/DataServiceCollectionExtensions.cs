@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.JsonFile;
+using UAI.ZeroVP.Data.SampleData;
 
 namespace UAI.ZeroVP.Data.DependencyInjection;
 
@@ -32,9 +33,14 @@ public static class DataServiceCollectionExtensions
         configure?.Invoke(options);
 
         services.AddSingleton(options);
-        services.AddSingleton<ITodoRepository>(sp => new InMemoryTodoRepository(
-            sp.GetRequiredService<InMemoryTodoOptions>(),
-            sp.GetService<TimeProvider>()));
+        services.AddSingleton<ITodoRepository>(sp =>
+        {
+            // Ukázková data vkládá registrace, ne úložiště: to jen dostane počáteční úkoly.
+            var seedSampleData = sp.GetRequiredService<InMemoryTodoOptions>().SeedSampleData;
+            var nowUtc = (sp.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
+
+            return new InMemoryTodoRepository(seedSampleData ? TodoSampleData.Create(nowUtc) : []);
+        });
 
         return services;
     }

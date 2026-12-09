@@ -20,7 +20,7 @@ The implementation is in `src/UAI.ZeroVP.Data/JsonFile/`:
 
 | Class | Responsibility |
 |---|---|
-| `JsonFileTodoRepository` | `ITodoRepository` over the file: lock, read, run the operation, write. The operation itself (filter, ordering, all-or-nothing batch) is done by a short-lived `InMemoryTodoRepository` over the loaded tasks. |
+| `JsonFileTodoRepository` | `ITodoRepository` over the file: lock, read, run the operation, write. The operation itself (filter, ordering, all-or-nothing batch, version check) is done by a `TodoCollection` filled with the loaded tasks – the same class `InMemoryTodoRepository` keeps under its lock. When the file is missing or corrupted, the collection starts with `TodoSampleData` if `Todo:SeedSampleData` is `true`. |
 | `JsonFileTodoStore` | Reads and writes the file, handles a missing and a corrupted file |
 | `JsonFileTodoOptions` | Configuration (`Todo:Storage:FilePath`, lock timeout) |
 
@@ -89,7 +89,8 @@ Tests never touch `src/UAI.ZeroVP.API/data/`. The API test factories set `Todo:S
 | `JsonFileTodoStoreTests` | Save and load of all fields, missing file, corrupted file variants, backup of the corrupted file, atomic overwrite |
 | `JsonFileTodoRepositoryTests` | Two repositories over one file (= two instances): changes are visible through the other one, concurrent writes lose no task, an update from a stale version in the other instance is rejected, sample data are created once, a failed write leaves the file unchanged, waiting for and timing out on the lock, the snapshot sees manual edits and writes of the other instance, a file without `version` |
 | `JsonFileTodoDataTests` | DI registration; a change is in the file immediately; a host is stopped and a new host on the same file loads the tasks (restart), changes and deletions survive, a corrupted file at start |
-| `InMemoryTodoRepositoryTests` | The repository starts from given items instead of sample data; versions and conflicts; concurrent readers never see part of a batch |
+| `InMemoryTodoRepositoryTests` | The repository starts from the given items and adds nothing itself; versions and conflicts; concurrent readers never see part of a batch |
+| `TodoSampleDataTests` | The four sample tasks, and that the registration adds them by default |
 
 ## Locking
 

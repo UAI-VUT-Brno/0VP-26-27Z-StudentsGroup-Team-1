@@ -20,7 +20,7 @@ public sealed class TodosControllerTests
 {
     private static readonly DateTimeOffset Now = new(2026, 9, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly InMemoryTodoRepository _repository = new(new InMemoryTodoOptions { SeedSampleData = false });
+    private readonly InMemoryTodoRepository _repository = new();
     private readonly FakeTimeProvider _timeProvider = new(Now);
 
     private TodosController CreateController(ITodoRepository? repository = null) =>
@@ -31,7 +31,7 @@ public sealed class TodosControllerTests
 
     private async Task<TodoItem> AddItemAsync(
     string title = "Úkol",
-    TodoPriority priority = TodoPriority.Normal,
+    TodoItemPriority priority = TodoItemPriority.Normal,
     bool isCompleted = false,
     string? userId = null) =>
     await _repository.AddAsync(new TodoItem
@@ -45,6 +45,23 @@ public sealed class TodosControllerTests
         CompletedAtUtc = isCompleted ? Now.AddHours(-1) : null,
         UpdatedAtUtc = Now.AddDays(-1)
     });
+
+    /// <summary>Kontroler s hlavičkou <c>If-Match</c> v požadavku.</summary>
+    private TodosController CreateControllerWithIfMatch(string ifMatch, ITodoRepository? repository = null)
+    {
+        var controller = CreateController(repository);
+        controller.Request.Headers.IfMatch = ifMatch;
+
+        return controller;
+    }
+
+    /// <summary>Ověří odpověď 412 Precondition Failed ve formátu ProblemDetails.</summary>
+    private static void AssertPreconditionFailed(IActionResult? result)
+    {
+        var objectResult = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(StatusCodes.Status412PreconditionFailed, objectResult.StatusCode);
+        Assert.Equal(StatusCodes.Status412PreconditionFailed, Assert.IsType<ProblemDetails>(objectResult.Value).Status);
+    }
 
     /// <summary>Ověří odpověď 200 OK a vrátí její obsah.</summary>
     private static T AssertOk<T>(ActionResult<T> result)
@@ -69,8 +86,8 @@ public sealed class TodosControllerTests
     [Fact]
     public async Task GetAll_ReturnsOkWithAllItemsAsDtos()
     {
-        await AddItemAsync("Low", TodoPriority.Low);
-        await AddItemAsync("High", TodoPriority.High);
+        await AddItemAsync("Low", TodoItemPriority.Low);
+        await AddItemAsync("High", TodoItemPriority.High);
 
         var items = AssertOk(await CreateController().GetAll(userId: null, isCompleted: null, skip: null, take: null, cancellationToken: CancellationToken.None));
 
@@ -310,7 +327,7 @@ public sealed class TodosControllerTests
         Assert.Equal("Nový název", dto.Title);
         var stored = await _repository.GetByIdAsync(item.Id);
         Assert.Equal("Nový název", stored!.Title);
-        Assert.Equal(TodoPriority.High, stored.Priority);
+        Assert.Equal(TodoItemPriority.High, stored.Priority);
         Assert.Equal(Now, stored.UpdatedAtUtc);
     }
 
@@ -375,6 +392,19 @@ public sealed class TodosControllerTests
     }
 
     [Fact]
+    public async Task Complete_SameItemTwice_ReturnsSameVersionBothTimes()
+    {
+        var item = await AddItemAsync(isCompleted: false);
+
+        var first = AssertOk(await CreateController().Complete(item.Id, CancellationToken.None));
+        var second = AssertOk(await CreateController().Complete(item.Id, CancellationToken.None));
+
+        Assert.Equal(item.Version + 1, first.Version);
+        Assert.Equal(first.Version, second.Version);
+        Assert.Equal(first.Version, (await _repository.GetByIdAsync(item.Id))!.Version);
+    }
+
+    [Fact]
     public async Task Complete_UnknownId_ReturnsNotFoundProblem()
     {
         var id = Guid.NewGuid();
@@ -393,6 +423,243 @@ public sealed class TodosControllerTests
         var result = await controller.Complete(item.Id, CancellationToken.None);
 
         AssertNotFoundProblem(result.Result, item.Id);
+    }
+
+    #endregion
+
+    #region PATCH /api/todos/{id}
+
+    [Fact]
+    public async Task Patch_CompleteOpenItem_ReturnsCompletedItemWithNewVersion()
+    {
+        var item = await AddItemAsync(isCompleted: false);
+
+        var dto = AssertOk(await CreateController().Patch(
+            item.Id, new PatchTodoItemRequest { IsCompleted = true }, CancellationToken.None));
+
+        Assert.True(dto.IsCompleted);
+        Assert.Equal(Now, dto.CompletedAtUtc);
+        Assert.Equal(item.Version + 1, dto.Version);
+        Assert.True((await _repository.GetByIdAsync(item.Id))!.IsCompleted);
+    }
+
+    [Fact]
+    public async Task Patch_ReopenCompletedItem_ClearsCompletionTime()
+    {
+        var item = await AddItemAsync(isCompleted: true);
+
+        var dto = AssertOk(await CreateController().Patch(
+            item.Id, new PatchTodoItemRequest { IsCompleted = false }, CancellationToken.None));
+
+        Assert.False(dto.IsCompleted);
+        Assert.Null(dto.CompletedAtUtc);
+        Assert.Null((await _repository.GetByIdAsync(item.Id))!.CompletedAtUtc);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Patch_ItemAlreadyInRequestedState_KeepsVersion(bool isCompleted)
+    {
+        var item = await AddItemAsync(isCompleted: isCompleted);
+
+        var dto = AssertOk(await CreateController().Patch(
+            item.Id, new PatchTodoItemRequest { IsCompleted = isCompleted }, CancellationToken.None));
+
+        Assert.Equal(item.Version, dto.Version);
+        Assert.Equal(item.CompletedAtUtc, dto.CompletedAtUtc);
+        Assert.Equal(item.Version, (await _repository.GetByIdAsync(item.Id))!.Version);
+    }
+
+    [Fact]
+    public async Task Patch_UnknownId_ReturnsNotFoundProblem()
+    {
+        var id = Guid.NewGuid();
+
+        var result = await CreateController().Patch(
+            id, new PatchTodoItemRequest { IsCompleted = true }, CancellationToken.None);
+
+        AssertNotFoundProblem(result.Result, id);
+    }
+
+    #endregion
+
+    #region ETag a If-Match
+
+    [Fact]
+    public async Task GetById_ExistingItem_SetsETagWithVersion()
+    {
+        var item = await AddItemAsync();
+        var controller = CreateController();
+
+        AssertOk(await controller.GetById(item.Id, CancellationToken.None));
+
+        Assert.Equal("\"0\"", controller.Response.Headers.ETag.ToString());
+    }
+
+    [Fact]
+    public async Task Create_NewItem_SetsETagOfVersionZero()
+    {
+        var controller = CreateController();
+
+        await controller.Create(new CreateTodoItemRequest { UserId = "jan.novak", Title = "Úkol" }, CancellationToken.None);
+
+        Assert.Equal("\"0\"", controller.Response.Headers.ETag.ToString());
+    }
+
+    [Theory]
+    [InlineData("\"0\"")]
+    [InlineData("*")]
+    [InlineData("\"7\", \"0\"")]
+    public async Task Update_IfMatchAdmitsCurrentVersion_ReturnsOkWithNewETag(string ifMatch)
+    {
+        var item = await AddItemAsync();
+        var controller = CreateControllerWithIfMatch(ifMatch);
+
+        var dto = AssertOk(await controller.Update(item.Id, new UpdateTodoItemRequest { Title = "Změna" }, CancellationToken.None));
+
+        Assert.Equal(1, dto.Version);
+        Assert.Equal("\"1\"", controller.Response.Headers.ETag.ToString());
+    }
+
+    [Theory]
+    [InlineData("\"1\"")]
+    [InlineData("W/\"0\"")]
+    [InlineData("0")]
+    public async Task Update_IfMatchDoesNotAdmitCurrentVersion_Returns412AndKeepsItem(string ifMatch)
+    {
+        var item = await AddItemAsync("Původní");
+
+        var result = await CreateControllerWithIfMatch(ifMatch)
+            .Update(item.Id, new UpdateTodoItemRequest { Title = "Změna" }, CancellationToken.None);
+
+        AssertPreconditionFailed(result.Result);
+        var stored = await _repository.GetByIdAsync(item.Id);
+        Assert.Equal("Původní", stored!.Title);
+        Assert.Equal(0, stored.Version);
+    }
+
+    [Fact]
+    public async Task Update_IfMatchUnknownItem_Returns412()
+    {
+        var result = await CreateControllerWithIfMatch("*")
+            .Update(Guid.NewGuid(), new UpdateTodoItemRequest { Title = "Změna" }, CancellationToken.None);
+
+        AssertPreconditionFailed(result.Result);
+    }
+
+    [Fact]
+    public async Task Update_IfMatchAndBodyVersionDisagree_Returns400()
+    {
+        var item = await AddItemAsync();
+
+        var result = await CreateControllerWithIfMatch("\"0\"")
+            .Update(item.Id, new UpdateTodoItemRequest { Title = "Změna", Version = 3 }, CancellationToken.None);
+
+        var objectResult = Assert.IsAssignableFrom<ObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status400BadRequest, objectResult.StatusCode);
+        Assert.True(Assert.IsType<ValidationProblemDetails>(objectResult.Value).Errors.ContainsKey("If-Match"));
+        Assert.Equal(0, (await _repository.GetByIdAsync(item.Id))!.Version);
+    }
+
+    [Fact]
+    public async Task Update_ChangedBetweenLoadAndSaveWithIfMatch_Returns412()
+    {
+        var item = await AddItemAsync();
+        var controller = CreateControllerWithIfMatch("\"0\"", new ChangedBeforeWriteRepository(_repository));
+
+        var result = await controller.Update(item.Id, new UpdateTodoItemRequest { Title = "Změna" }, CancellationToken.None);
+
+        AssertPreconditionFailed(result.Result);
+    }
+
+    [Fact]
+    public async Task Update_ChangedBetweenLoadAndSaveWithoutIfMatch_Returns409()
+    {
+        var item = await AddItemAsync();
+        var controller = CreateController(new ChangedBeforeWriteRepository(_repository));
+
+        var result = await controller.Update(item.Id, new UpdateTodoItemRequest { Title = "Změna" }, CancellationToken.None);
+
+        var objectResult = Assert.IsType<ObjectResult>(result.Result);
+        Assert.Equal(StatusCodes.Status409Conflict, objectResult.StatusCode);
+    }
+
+    [Fact]
+    public async Task Patch_IfMatchStaleETag_Returns412AndKeepsItem()
+    {
+        var item = await AddItemAsync(isCompleted: false);
+
+        var result = await CreateControllerWithIfMatch("\"5\"")
+            .Patch(item.Id, new PatchTodoItemRequest { IsCompleted = true }, CancellationToken.None);
+
+        AssertPreconditionFailed(result.Result);
+        Assert.False((await _repository.GetByIdAsync(item.Id))!.IsCompleted);
+    }
+
+    [Fact]
+    public async Task Patch_IfMatchCurrentETag_ReturnsOkWithNewETag()
+    {
+        var item = await AddItemAsync(isCompleted: false);
+        var controller = CreateControllerWithIfMatch("\"0\"");
+
+        var dto = AssertOk(await controller.Patch(item.Id, new PatchTodoItemRequest { IsCompleted = true }, CancellationToken.None));
+
+        Assert.True(dto.IsCompleted);
+        Assert.Equal("\"1\"", controller.Response.Headers.ETag.ToString());
+    }
+
+    [Fact]
+    public async Task Complete_IfMatchSent_IsIgnored()
+    {
+        // Zastaralé /complete hlavičku If-Match nečte; podmíněnou změnu umí PATCH.
+        var item = await AddItemAsync(isCompleted: false);
+
+        var dto = AssertOk(await CreateControllerWithIfMatch("\"5\"").Complete(item.Id, CancellationToken.None));
+
+        Assert.True(dto.IsCompleted);
+    }
+
+    [Fact]
+    public async Task Delete_IfMatchCurrentETag_DeletesItem()
+    {
+        var item = await AddItemAsync();
+
+        var result = await CreateControllerWithIfMatch("\"0\"").Delete(item.Id, CancellationToken.None);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Null(await _repository.GetByIdAsync(item.Id));
+    }
+
+    [Fact]
+    public async Task Delete_IfMatchStaleETag_Returns412AndKeepsItem()
+    {
+        var item = await AddItemAsync();
+
+        var result = await CreateControllerWithIfMatch("\"1\"").Delete(item.Id, CancellationToken.None);
+
+        AssertPreconditionFailed(result);
+        Assert.NotNull(await _repository.GetByIdAsync(item.Id));
+    }
+
+    [Fact]
+    public async Task Delete_IfMatchUnknownItem_Returns412()
+    {
+        var result = await CreateControllerWithIfMatch("*").Delete(Guid.NewGuid(), CancellationToken.None);
+
+        AssertPreconditionFailed(result);
+    }
+
+    [Fact]
+    public async Task Delete_ChangedAfterIfMatchCheck_Returns412AndKeepsItem()
+    {
+        var item = await AddItemAsync();
+        var controller = CreateControllerWithIfMatch("\"0\"", new ChangedBeforeWriteRepository(_repository));
+
+        var result = await controller.Delete(item.Id, CancellationToken.None);
+
+        AssertPreconditionFailed(result);
+        Assert.NotNull(await _repository.GetByIdAsync(item.Id));
     }
 
     #endregion
@@ -442,14 +709,57 @@ public sealed class TodosControllerTests
 
         public async Task<TodoItem?> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default)
         {
-            await inner.DeleteAsync(item.Id, cancellationToken);
+            await inner.DeleteAsync(item.Id, cancellationToken: cancellationToken);
             return await inner.UpdateAsync(item, cancellationToken);
         }
 
-        public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
-            inner.DeleteAsync(id, cancellationToken);
+        public Task<bool> DeleteAsync(Guid id, int? expectedVersion = null, CancellationToken cancellationToken = default) =>
+            inner.DeleteAsync(id, expectedVersion, cancellationToken);
 
         public Task<int> CountAsync(CancellationToken cancellationToken = default) =>
             inner.CountAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Úložiště, ve kterém úkol těsně před zápisem změní "jiný požadavek" – pro ověření,
+    /// že kontroler pak vrátí 409 nebo 412 místo tichého přepsání nebo smazání.
+    /// </summary>
+    private sealed class ChangedBeforeWriteRepository(ITodoRepository inner) : ITodoRepository
+    {
+        public Task<IReadOnlyList<TodoItem>> GetAllAsync(string? userId = null, bool? isCompleted = null, CancellationToken cancellationToken = default) =>
+            inner.GetAllAsync(userId, isCompleted, cancellationToken);
+
+        public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            inner.GetByIdAsync(id, cancellationToken);
+
+        public Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default) =>
+            inner.AddAsync(item, cancellationToken);
+
+        public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
+            inner.AddRangeAsync(items, cancellationToken);
+
+        public async Task<TodoItem?> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default)
+        {
+            await ChangeMeanwhileAsync(item.Id, cancellationToken);
+            return await inner.UpdateAsync(item, cancellationToken);
+        }
+
+        public async Task<bool> DeleteAsync(Guid id, int? expectedVersion = null, CancellationToken cancellationToken = default)
+        {
+            await ChangeMeanwhileAsync(id, cancellationToken);
+            return await inner.DeleteAsync(id, expectedVersion, cancellationToken);
+        }
+
+        public Task<int> CountAsync(CancellationToken cancellationToken = default) =>
+            inner.CountAsync(cancellationToken);
+
+        private async Task ChangeMeanwhileAsync(Guid id, CancellationToken cancellationToken)
+        {
+            var current = await inner.GetByIdAsync(id, cancellationToken);
+            if (current is not null)
+            {
+                await inner.UpdateAsync(current with { Title = "Změna z jiného požadavku" }, cancellationToken);
+            }
+        }
     }
 }

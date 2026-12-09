@@ -10,7 +10,13 @@ namespace UAI.ZeroVP.Tests.Data;
 /// Úložiště nad sdíleným souborem JSON. Dvě instance API se tu simulují dvěma repozitáři
 /// nad stejným souborem – každý má vlastní zámek v procesu, takže se hlídají jen zámkem souboru,
 /// stejně jako dva samostatné procesy.
+/// <para>
+/// Souběžné zápisy čekají na zámek souboru s časovým limitem. Zámek nemá frontu, takže čekající
+/// instance často počká, až druhá zpracuje všechny své zápisy, a doba čekání roste se zátěží
+/// počítače. Souběžně s ostatními testy se tak mohla dostat přes limit; proto třída běží samostatně.
+/// </para>
 /// </summary>
+[Collection(TimingSensitiveCollection.Name)]
 public sealed class JsonFileTodoRepositoryTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "uai-zerovp-json-tests", Guid.NewGuid().ToString("N"));
@@ -99,6 +105,23 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         var stored = (await instanceB.GetByIdAsync(item.Id))!;
         Assert.Equal("Změna z instance A", stored.Title);
         Assert.Equal(1, stored.Version);
+    }
+
+    [Fact]
+    public async Task Delete_FromStaleVersionInAnotherInstance_ThrowsAndKeepsTheTask()
+    {
+        // Instance B načte úkol, instance A ho změní. B pak nesmí smazat úkol, jehož změnu neviděla.
+        var instanceA = CreateRepository();
+        var instanceB = CreateRepository();
+        var item = CreateItem("Původní");
+        await instanceA.AddAsync(item);
+        var readByB = (await instanceB.GetByIdAsync(item.Id))!;
+        Assert.NotNull(await instanceA.UpdateAsync(item with { Title = "Změna z instance A" }));
+
+        await Assert.ThrowsAsync<TodoConcurrencyException>(
+            () => instanceB.DeleteAsync(item.Id, expectedVersion: readByB.Version));
+
+        Assert.NotNull(await instanceA.GetByIdAsync(item.Id));
     }
 
     [Fact]
