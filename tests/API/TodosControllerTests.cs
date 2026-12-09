@@ -375,6 +375,19 @@ public sealed class TodosControllerTests
     }
 
     [Fact]
+    public async Task Complete_SameItemTwice_ReturnsSameVersionBothTimes()
+    {
+        var item = await AddItemAsync(isCompleted: false);
+
+        var first = AssertOk(await CreateController().Complete(item.Id, CancellationToken.None));
+        var second = AssertOk(await CreateController().Complete(item.Id, CancellationToken.None));
+
+        Assert.Equal(item.Version + 1, first.Version);
+        Assert.Equal(first.Version, second.Version);
+        Assert.Equal(first.Version, (await _repository.GetByIdAsync(item.Id))!.Version);
+    }
+
+    [Fact]
     public async Task Complete_UnknownId_ReturnsNotFoundProblem()
     {
         var id = Guid.NewGuid();

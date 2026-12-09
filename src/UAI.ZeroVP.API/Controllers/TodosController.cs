@@ -195,7 +195,10 @@ public sealed class TodosController : ControllerBase
     }
 
     /// <summary>Označí úkol za dokončený.</summary>
-    /// <remarks>U už dokončeného úkolu se nic nezmění; <c>completedAtUtc</c> zůstane původní.</remarks>
+    /// <remarks>
+    /// U už dokončeného úkolu se nic neuloží: <c>version</c> i <c>completedAtUtc</c> zůstanou původní,
+    /// takže opakované dokončení nezpůsobí ostatním klientům zbytečný konflikt verzí.
+    /// </remarks>
     /// <param name="id">Identifikátor úkolu.</param>
     /// <param name="cancellationToken">Token pro zrušení operace.</param>
     /// <response code="200">Úkol po změně stavu.</response>
@@ -211,6 +214,11 @@ public sealed class TodosController : ControllerBase
         if (entity is null)
         {
             return NotFoundTodo(id);
+        }
+
+        if (entity.IsCompleted)
+        {
+            return Ok(entity.ToDto());
         }
 
         var completed = entity.Complete(_timeProvider.GetUtcNow());
