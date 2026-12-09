@@ -23,7 +23,7 @@ public sealed class InstanceIdentityTests : IClassFixture<ApiTestFactory>
     private HttpClient CreateClient(string instanceName) =>
         _factory.WithWebHostBuilder(builder => builder.UseSetting("Instance:Name", instanceName)).CreateClient();
 
-    // --- Nastavení ----------------------------------------------------------
+    #region Nastavení
 
     [Fact]
     public void FromConfiguration_UsesConfiguredNameTrimmed()
@@ -50,7 +50,9 @@ public sealed class InstanceIdentityTests : IClassFixture<ApiTestFactory>
         Assert.ThrowsAny<ArgumentException>(() => new InstanceIdentity(name!));
     }
 
-    // --- HTTP ---------------------------------------------------------------
+    #endregion
+
+    #region HTTP
 
     [Fact]
     public async Task Info_TwoInstances_ReturnTheirOwnNames()
@@ -82,4 +84,6 @@ public sealed class InstanceIdentityTests : IClassFixture<ApiTestFactory>
         using var json = JsonDocument.Parse(await client.GetStringAsync("/api/info"));
         return json.RootElement.GetProperty("instanceName").GetString();
     }
+
+    #endregion
 }

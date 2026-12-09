@@ -27,7 +27,7 @@ public sealed class TodoMapperTests
         UpdatedAtUtc = CreatedAt.AddHours(1)
     };
 
-    // --- ToDto --------------------------------------------------------------
+    #region ToDto
 
     [Fact]
     public void ToDto_CopiesAllFields()
@@ -70,7 +70,9 @@ public sealed class TodoMapperTests
         Assert.Null(typeof(TodoItemDto).GetProperty(nameof(TodoItem.UpdatedAtUtc)));
     }
 
-    // --- ToEntity -----------------------------------------------------------
+    #endregion
+
+    #region ToEntity
 
     [Fact]
     public void ToEntity_CreatesNewUncompletedItemStampedWithGivenTime()
@@ -127,7 +129,9 @@ public sealed class TodoMapperTests
         Assert.Null(request.ToEntity(Now).Description);
     }
 
-    // --- ToEntities (opakovaný úkol) ----------------------------------------
+    #endregion
+
+    #region ToEntities (opakovaný úkol)
 
     private static readonly DateTimeOffset FirstDue = new(2026, 10, 26, 9, 0, 0, TimeSpan.Zero);
 
@@ -212,7 +216,9 @@ public sealed class TodoMapperTests
         Assert.Throws<ArgumentException>(() => request.ToEntities(Now));
     }
 
-    // --- ApplyTo ------------------------------------------------------------
+    #endregion
+
+    #region ApplyTo
 
     [Fact]
     public void ApplyTo_OverwritesEditableFieldsAndNormalizesThem()
@@ -279,7 +285,9 @@ public sealed class TodoMapperTests
         Assert.Equal(Now, entity.CompletedAtUtc);
     }
 
-    // --- SetCompletionState -------------------------------------------------
+    #endregion
+
+    #region SetCompletionState
 
     [Fact]
     public void SetCompletionState_CompletingOpenItem_SetsCompletionTimeToNow()
@@ -331,4 +339,6 @@ public sealed class TodoMapperTests
 
         Assert.Equal(Now, entity.UpdatedAtUtc);
     }
+
+    #endregion
 }

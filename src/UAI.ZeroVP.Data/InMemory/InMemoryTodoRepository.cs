@@ -201,27 +201,63 @@ public sealed class InMemoryTodoRepository : ITodoRepository
     {
         var now = _timeProvider.GetUtcNow();
 
-        AddSeedItem("Připravit ukázkové API", "Tři projekty: DTO, Data, API.", TodoPriority.High, isCompleted: true, now.AddDays(-2));
-        AddSeedItem("Napsat Dockerfile", "Vícefázový build nad SDK a runtime image.", TodoPriority.High, isCompleted: false, now.AddDays(-1));
-        AddSeedItem("Vyzkoušet docker compose", "Spustit API ve dvou replikách.", TodoPriority.Normal, isCompleted: false, now.AddHours(-3));
-        AddSeedItem("Uklidit nepoužité image", "docker image prune", TodoPriority.Low, isCompleted: false, now.AddMinutes(-30));
-    }
-
-    private void AddSeedItem(string title, string description, TodoPriority priority, bool isCompleted, DateTimeOffset createdAtUtc)
-    {
-        var item = new TodoItem
+        AddSeedItem(new TodoItem
         {
             Id = Guid.NewGuid(),
             UserId = SampleUserId,
-            Title = title,
-            Description = description,
-            Priority = priority,
-            IsCompleted = isCompleted,
-            CreatedAtUtc = createdAtUtc,
-            CompletedAtUtc = isCompleted ? createdAtUtc.AddHours(1) : null,
-            UpdatedAtUtc = createdAtUtc
-        };
+            Title = "Připravit ukázkové API",
+            Description = "Tři projekty: DTO, Data, API.",
+            Priority = TodoPriority.High,
+            IsCompleted = true,
+            CreatedAtUtc = now.AddDays(-2),
+            // Dokončený úkol: hotovo hodinu po založení.
+            CompletedAtUtc = now.AddDays(-2).AddHours(1),
+            UpdatedAtUtc = now.AddDays(-2)
+        });
 
+        AddSeedItem(new TodoItem
+        {
+            Id = Guid.NewGuid(),
+            UserId = SampleUserId,
+            Title = "Napsat Dockerfile",
+            Description = "Vícefázový build nad SDK a runtime image.",
+            Priority = TodoPriority.High,
+            IsCompleted = false,
+            CreatedAtUtc = now.AddDays(-1),
+            CompletedAtUtc = null,
+            UpdatedAtUtc = now.AddDays(-1)
+        });
+
+        AddSeedItem(new TodoItem
+        {
+            Id = Guid.NewGuid(),
+            UserId = SampleUserId,
+            Title = "Vyzkoušet docker compose",
+            Description = "Spustit API ve dvou replikách.",
+            Priority = TodoPriority.Normal,
+            IsCompleted = false,
+            CreatedAtUtc = now.AddHours(-3),
+            CompletedAtUtc = null,
+            UpdatedAtUtc = now.AddHours(-3)
+        });
+
+        AddSeedItem(new TodoItem
+        {
+            Id = Guid.NewGuid(),
+            UserId = SampleUserId,
+            Title = "Uklidit nepoužité image",
+            Description = "docker image prune",
+            Priority = TodoPriority.Low,
+            IsCompleted = false,
+            CreatedAtUtc = now.AddMinutes(-30),
+            CompletedAtUtc = null,
+            UpdatedAtUtc = now.AddMinutes(-30)
+        });
+    }
+
+    /// <summary>Vloží jeden ukázkový úkol. Volá se jen z konstruktoru, takže nepotřebuje zámek.</summary>
+    private void AddSeedItem(TodoItem item)
+    {
         _items[item.Id] = item;
     }
 }

@@ -107,6 +107,36 @@ public sealed class CreateTodoItemRequestTests
         AssertSingleErrorFor(request, nameof(CreateTodoItemRequest.Description));
     }
 
+    // Kritérium: hláška, kterou klient dostane, zůstává i se zástupnými symboly {1}/{2} slovo od slova stejná.
+    [Fact]
+    public void Validate_UserIdOverLimit_ReturnsUnchangedMessage()
+    {
+        var request = new CreateTodoItemRequest { UserId = new string('u', 101), Title = "Úkol" };
+
+        var error = Assert.Single(Validate(request));
+        Assert.Equal("Identifikátor uživatele musí mít 1 až 100 znaků.", error.ErrorMessage);
+    }
+
+    // Kritérium: hláška, kterou klient dostane, zůstává i se zástupnými symboly {1}/{2} slovo od slova stejná.
+    [Fact]
+    public void Validate_TitleOverLimit_ReturnsUnchangedMessage()
+    {
+        var request = new CreateTodoItemRequest { UserId = "jan.novak", Title = new string('a', 201) };
+
+        var error = Assert.Single(Validate(request));
+        Assert.Equal("Název musí mít 1 až 200 znaků.", error.ErrorMessage);
+    }
+
+    // Kritérium: hláška, kterou klient dostane, zůstává i se zástupnými symboly {1}/{2} slovo od slova stejná.
+    [Fact]
+    public void Validate_DescriptionOverLimit_ReturnsUnchangedMessage()
+    {
+        var request = new CreateTodoItemRequest { UserId = "jan.novak", Title = "Úkol", Description = new string('a', 1001) };
+
+        var error = Assert.Single(Validate(request));
+        Assert.Equal("Popis smí mít nejvýše 1000 znaků.", error.ErrorMessage);
+    }
+
     [Theory]
     [InlineData(TodoPriority.Low)]
     [InlineData(TodoPriority.Normal)]

@@ -44,7 +44,7 @@ public sealed class JsonFileTodoDataTests : IDisposable
         CreatedAtUtc = DateTimeOffset.UtcNow
     };
 
-    // --- Registrace ---------------------------------------------------------
+    #region Registrace
     [Fact]
     public void AddJsonFileTodoData_RegistersSharedFileRepositoryAsSingleton()
     {
@@ -94,7 +94,9 @@ public sealed class JsonFileTodoDataTests : IDisposable
         Assert.Equal(4, await provider.GetRequiredService<ITodoRepository>().CountAsync());
     }
 
-    // --- Životní cyklus aplikace ----------------------------------------------
+    #endregion
+
+    #region Životní cyklus aplikace
 
     [Fact]
     public async Task Add_IsInTheFileImmediately_WithoutStoppingTheApplication()
@@ -178,4 +180,6 @@ public sealed class JsonFileTodoDataTests : IDisposable
         Assert.Equal(0, count);
         Assert.Single(Directory.GetFiles(_directory, "todos.json.corrupt-*"));
     }
+
+    #endregion
 }

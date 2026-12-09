@@ -31,7 +31,7 @@ public sealed class CreateRepeatingTodoItemRequestTests
         Assert.Equal(TodoPriority.Normal, CreateValidRequest().Priority);
     }
 
-    // --- Pole úkolu (stejná pravidla jako POST /api/todos) ------------------
+    #region Pole úkolu (stejná pravidla jako POST /api/todos)
 
     [Theory]
     [InlineData(null)]
@@ -79,6 +79,36 @@ public sealed class CreateRepeatingTodoItemRequestTests
         AssertSingleErrorFor(request, nameof(CreateRepeatingTodoItemRequest.Description));
     }
 
+    // Kritérium: hláška, kterou klient dostane, zůstává i se zástupnými symboly {1}/{2} slovo od slova stejná.
+    [Fact]
+    public void Validate_UserIdOverLimit_ReturnsUnchangedMessage()
+    {
+        var request = CreateValidRequest() with { UserId = new string('u', 101) };
+
+        var error = Assert.Single(Validate(request));
+        Assert.Equal("Identifikátor uživatele musí mít 1 až 100 znaků.", error.ErrorMessage);
+    }
+
+    // Kritérium: hláška, kterou klient dostane, zůstává i se zástupnými symboly {1}/{2} slovo od slova stejná.
+    [Fact]
+    public void Validate_TitleOverLimit_ReturnsUnchangedMessage()
+    {
+        var request = CreateValidRequest() with { Title = new string('a', 201) };
+
+        var error = Assert.Single(Validate(request));
+        Assert.Equal("Název musí mít 1 až 200 znaků.", error.ErrorMessage);
+    }
+
+    // Kritérium: hláška, kterou klient dostane, zůstává i se zástupnými symboly {1}/{2} slovo od slova stejná.
+    [Fact]
+    public void Validate_DescriptionOverLimit_ReturnsUnchangedMessage()
+    {
+        var request = CreateValidRequest() with { Description = new string('a', 1001) };
+
+        var error = Assert.Single(Validate(request));
+        Assert.Equal("Popis smí mít nejvýše 1000 znaků.", error.ErrorMessage);
+    }
+
     [Fact]
     public void Validate_UndefinedPriority_FailsOnPriority()
     {
@@ -87,7 +117,9 @@ public sealed class CreateRepeatingTodoItemRequestTests
         AssertSingleErrorFor(request, nameof(CreateRepeatingTodoItemRequest.Priority));
     }
 
-    // --- Termín prvního výskytu ---------------------------------------------
+    #endregion
+
+    #region Termín prvního výskytu
 
     [Fact]
     public void Validate_MissingFirstDueDate_FailsOnFirstDueDate()
@@ -131,7 +163,9 @@ public sealed class CreateRepeatingTodoItemRequestTests
         Assert.Empty(Validate(request));
     }
 
-    // --- Počet opakování ----------------------------------------------------
+    #endregion
+
+    #region Počet opakování
 
     [Theory]
     [InlineData(1)]
@@ -155,4 +189,18 @@ public sealed class CreateRepeatingTodoItemRequestTests
 
         AssertSingleErrorFor(request, nameof(CreateRepeatingTodoItemRequest.RepeatCount));
     }
+
+    // Kritérium: hláška, kterou klient dostane, zůstává i se zástupnými symboly {1}/{2} slovo od slova stejná.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(53)]
+    public void Validate_RepeatCountOutOfRange_ReturnsUnchangedMessage(int repeatCount)
+    {
+        var request = CreateValidRequest() with { RepeatCount = repeatCount };
+
+        var error = Assert.Single(Validate(request));
+        Assert.Equal("Počet opakování musí být 1 až 52.", error.ErrorMessage);
+    }
+
+    #endregion
 }

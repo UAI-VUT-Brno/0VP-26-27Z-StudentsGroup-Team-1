@@ -37,7 +37,7 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
         _client = factory.CreateClient();
     }
 
-    // --- Platnost dokumentu --------------------------------------------------
+    #region Platnost dokumentu
 
     [Fact]
     public async Task Document_IsValidOpenApi31()
@@ -60,7 +60,9 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
         Assert.StartsWith("openapi: '3.1", await response.Content.ReadAsStringAsync());
     }
 
-    // --- Úplnost -------------------------------------------------------------
+    #endregion
+
+    #region Úplnost
 
     [Theory]
     [InlineData("GET", "/api/todos", "200 400 429 500")]
@@ -123,7 +125,10 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
         Assert.Equal(ParameterLocation.Query, userId.In);
         Assert.False(userId.Required);
     }
-    // --- Typy a struktura ----------------------------------------------------
+
+    #endregion
+
+    #region Typy a struktura
 
     [Fact]
     public async Task Priority_IsDocumentedAsTheStringsTheApiSends()
@@ -217,7 +222,9 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
         Assert.Equal(description, operation.RequestBody!.Description);
     }
 
-    // --- Shoda se skutečnými odpověďmi ---------------------------------------
+    #endregion
+
+    #region Shoda se skutečnými odpověďmi
 
     [Theory]
     [InlineData("GET", "/api/todos", "/api/todos", null, null, 200)]
@@ -288,7 +295,9 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
         await AssertDocumentedAsync(document, "GET", "/api/todos", response);
     }
 
-    // --- Pomocné metody ------------------------------------------------------
+    #endregion
+
+    #region Pomocné metody
 
     [GeneratedRegex(@"\{(\w+)(:[^}]*)?\}")]
     private static partial Regex RouteConstraint();
@@ -375,4 +384,6 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
 
         public Task<int> CountAsync(CancellationToken cancellationToken = default) => throw Failure();
     }
+
+    #endregion
 }

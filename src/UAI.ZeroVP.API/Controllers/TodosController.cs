@@ -56,7 +56,7 @@ public sealed class TodosController : ControllerBase
         [FromQuery] string? userId,
         [FromQuery] bool? isCompleted,
         [FromQuery, Range(0, int.MaxValue, ErrorMessage = "Parametr skip nesmí být záporný.")] int? skip,
-        [FromQuery, Range(1, MaxPageSize, ErrorMessage = "Parametr take musí být 1 až 1000.")] int? take,
+        [FromQuery, Range(1, MaxPageSize, ErrorMessage = "Parametr take musí být {1} až {2}.")] int? take,
         CancellationToken cancellationToken)
     {
         var items = await _repository.GetAllAsync(

@@ -1,6 +1,7 @@
 ﻿using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
+using UAI.ZeroVP.API.Health;
 
 namespace UAI.ZeroVP.API.OpenApi;
 
@@ -10,7 +11,6 @@ namespace UAI.ZeroVP.API.OpenApi;
 /// </summary>
 public sealed class HealthCheckDocumentTransformer : IOpenApiDocumentTransformer
 {
-    private const string Path = "/health";
     private const string Tag = "Health";
 
     /// <inheritdoc />
@@ -34,7 +34,7 @@ public sealed class HealthCheckDocumentTransformer : IOpenApiDocumentTransformer
             }
         };
 
-        document.Paths.Add(Path, new OpenApiPathItem
+        document.Paths.Add(HealthEndpoint.Path, new OpenApiPathItem
         {
             Operations = new Dictionary<HttpMethod, OpenApiOperation> { [HttpMethod.Get] = operation }
         });
