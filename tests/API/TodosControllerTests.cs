@@ -31,7 +31,7 @@ public sealed class TodosControllerTests
 
     private async Task<TodoItem> AddItemAsync(
     string title = "Úkol",
-    TodoPriority priority = TodoPriority.Normal,
+    TodoItemPriority priority = TodoItemPriority.Normal,
     bool isCompleted = false,
     string? userId = null) =>
     await _repository.AddAsync(new TodoItem
@@ -69,8 +69,8 @@ public sealed class TodosControllerTests
     [Fact]
     public async Task GetAll_ReturnsOkWithAllItemsAsDtos()
     {
-        await AddItemAsync("Low", TodoPriority.Low);
-        await AddItemAsync("High", TodoPriority.High);
+        await AddItemAsync("Low", TodoItemPriority.Low);
+        await AddItemAsync("High", TodoItemPriority.High);
 
         var items = AssertOk(await CreateController().GetAll(userId: null, isCompleted: null, skip: null, take: null, cancellationToken: CancellationToken.None));
 
@@ -310,7 +310,7 @@ public sealed class TodosControllerTests
         Assert.Equal("Nový název", dto.Title);
         var stored = await _repository.GetByIdAsync(item.Id);
         Assert.Equal("Nový název", stored!.Title);
-        Assert.Equal(TodoPriority.High, stored.Priority);
+        Assert.Equal(TodoItemPriority.High, stored.Priority);
         Assert.Equal(Now, stored.UpdatedAtUtc);
     }
 

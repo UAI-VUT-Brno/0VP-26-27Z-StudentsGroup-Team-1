@@ -1,6 +1,5 @@
 ﻿using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
-using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Data.InMemory;
 
@@ -206,7 +205,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository
             UserId = SampleUserId,
             Title = "Připravit ukázkové API",
             Description = "Tři projekty: DTO, Data, API.",
-            Priority = TodoPriority.High,
+            Priority = TodoItemPriority.High,
             IsCompleted = true,
             CreatedAtUtc = now.AddDays(-2),
             // Dokončený úkol: hotovo hodinu po založení.
@@ -220,7 +219,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository
             UserId = SampleUserId,
             Title = "Napsat Dockerfile",
             Description = "Vícefázový build nad SDK a runtime image.",
-            Priority = TodoPriority.High,
+            Priority = TodoItemPriority.High,
             IsCompleted = false,
             CreatedAtUtc = now.AddDays(-1),
             CompletedAtUtc = null,
@@ -233,7 +232,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository
             UserId = SampleUserId,
             Title = "Vyzkoušet docker compose",
             Description = "Spustit API ve dvou replikách.",
-            Priority = TodoPriority.Normal,
+            Priority = TodoItemPriority.Normal,
             IsCompleted = false,
             CreatedAtUtc = now.AddHours(-3),
             CompletedAtUtc = null,
@@ -246,7 +245,7 @@ public sealed class InMemoryTodoRepository : ITodoRepository
             UserId = SampleUserId,
             Title = "Uklidit nepoužité image",
             Description = "docker image prune",
-            Priority = TodoPriority.Low,
+            Priority = TodoItemPriority.Low,
             IsCompleted = false,
             CreatedAtUtc = now.AddMinutes(-30),
             CompletedAtUtc = null,

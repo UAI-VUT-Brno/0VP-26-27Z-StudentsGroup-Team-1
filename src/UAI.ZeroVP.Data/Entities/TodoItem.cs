@@ -1,10 +1,8 @@
-﻿using UAI.ZeroVP.DTO;
-
-namespace UAI.ZeroVP.Data.Entities;
+﻿namespace UAI.ZeroVP.Data.Entities;
 
 /// <summary>
 /// Entita úkolu tak, jak ji drží datová vrstva.
-/// Oproti <see cref="TodoItemDto"/> obsahuje i interní pole <see cref="UpdatedAtUtc"/>,
+/// Oproti výstupnímu DTO v API obsahuje i interní pole <see cref="UpdatedAtUtc"/>,
 /// které se ven z API nikdy neposílá.
 /// <para>
 /// Instance se po vytvoření nemění, aby žádný kód nemohl úkol změnit jen napůl – třeba ho označit
@@ -31,7 +29,7 @@ public sealed record TodoItem
     public string? Description { get; init; }
 
     /// <summary>Priorita úkolu.</summary>
-    public TodoPriority Priority { get; init; } = TodoPriority.Normal;
+    public TodoItemPriority Priority { get; init; } = TodoItemPriority.Normal;
 
     /// <summary>Příznak, zda je úkol hotový.</summary>
     public bool IsCompleted { get; init; }
@@ -95,7 +93,7 @@ public sealed record TodoItem
     /// <param name="priority">Nová priorita.</param>
     /// <param name="dueAtUtc">Nový termín (UTC), nebo <c>null</c> pro úkol bez termínu.</param>
     /// <param name="nowUtc">Aktuální čas (UTC); uloží se do <see cref="UpdatedAtUtc"/>.</param>
-    public TodoItem Edit(string title, string? description, TodoPriority priority, DateTimeOffset? dueAtUtc, DateTimeOffset nowUtc)
+    public TodoItem Edit(string title, string? description, TodoItemPriority priority, DateTimeOffset? dueAtUtc, DateTimeOffset nowUtc)
     {
         ArgumentNullException.ThrowIfNull(title);
 

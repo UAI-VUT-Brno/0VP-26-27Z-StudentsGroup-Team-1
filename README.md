@@ -29,15 +29,16 @@ tak `docker build`. Podrobnosti v [docs/docker.md](docs/docker.md).
 | Projekt | Typ | Obsah | Závislosti |
 |---|---|---|---|
 | `UAI.ZeroVP.DTO` | Class library | Kontrakt API – `TodoItemDto`, `CreateTodoItemRequest`, `CreateRepeatingTodoItemRequest`, `UpdateTodoItemRequest`, `InstanceInfoDto`, výčet `TodoPriority` | žádné |
-| `UAI.ZeroVP.Data` | Class library | Entita `TodoItem`, rozhraní `ITodoRepository`, paměťová implementace `InMemoryTodoRepository`, ukládání do souboru JSON, registrace do DI | `DTO` |
-| `UAI.ZeroVP.API` | ASP.NET Core Web API | Kontrolery, mapování entita ↔ DTO, konfigurace pipeline | `DTO`, `Data` |
+| `UAI.ZeroVP.Data` | Class library | Entita `TodoItem` a její výčet `TodoItemPriority`, rozhraní `ITodoRepository`, paměťová implementace `InMemoryTodoRepository`, ukládání do souboru JSON, registrace do DI | žádné |
+| `UAI.ZeroVP.API` | ASP.NET Core Web API | Kontrolery, mapování entita ↔ DTO (včetně priority), konfigurace pipeline | `DTO`, `Data` |
 
 
 Závislosti mezi projekty jsou jednosměrné a nevytvářejí cykly:
 
 - `UAI.ZeroVP.API` závisí na `UAI.ZeroVP.Data` a `UAI.ZeroVP.DTO`.
-- `UAI.ZeroVP.Data` závisí na `UAI.ZeroVP.DTO`.
-- `UAI.ZeroVP.DTO` nezávisí na ostatních projektech aplikace.
+- `UAI.ZeroVP.Data` ani `UAI.ZeroVP.DTO` nezávisí na ostatních projektech aplikace.
+  Datová vrstva proto kontrakt API nezná: prioritu má jako vlastní výčet
+  `TodoItemPriority` a na `TodoPriority` z kontraktu ji převádí až mapování v API.
 
 Kontrolery a MCP nástroje přistupují k úložišti prostřednictvím rozhraní
 `ITodoRepository`, nikoliv přímo prostřednictvím konkrétní implementace.

@@ -19,13 +19,19 @@ public sealed class TodoMapperTests
         UserId = "jan.novak",
         Title = "Napsat Dockerfile",
         Description = "Vícefázový build.",
-        Priority = TodoPriority.High,
+        Priority = TodoItemPriority.High,
         IsCompleted = isCompleted,
         DueAtUtc = CreatedAt.AddDays(7),
         CreatedAtUtc = CreatedAt,
         CompletedAtUtc = isCompleted ? CreatedAt.AddHours(1) : null,
         UpdatedAtUtc = CreatedAt.AddHours(1)
     };
+
+    /// <summary>
+    /// Hodnota pro porovnání vlastnosti entity s vlastností DTO. Priorita má v každé vrstvě
+    /// vlastní výčet, stejné hodnoty se proto porovnávají podle názvu.
+    /// </summary>
+    private static object? ComparableValue(object? value) => value is Enum enumValue ? enumValue.ToString() : value;
 
     #region ToDto
 
@@ -39,7 +45,7 @@ public sealed class TodoMapperTests
         Assert.Equal(entity.Id, dto.Id);
         Assert.Equal(entity.Title, dto.Title);
         Assert.Equal(entity.Description, dto.Description);
-        Assert.Equal(entity.Priority, dto.Priority);
+        Assert.Equal(TodoPriority.High, dto.Priority);
         Assert.Equal(entity.IsCompleted, dto.IsCompleted);
         Assert.Equal(entity.DueAtUtc, dto.DueAtUtc);
         Assert.Equal(entity.CreatedAtUtc, dto.CreatedAtUtc);
@@ -59,7 +65,7 @@ public sealed class TodoMapperTests
         {
             var entityProperty = typeof(TodoItem).GetProperty(dtoProperty.Name);
             Assert.NotNull(entityProperty);
-            Assert.Equal(entityProperty.GetValue(entity), dtoProperty.GetValue(dto));
+            Assert.Equal(ComparableValue(entityProperty.GetValue(entity)), ComparableValue(dtoProperty.GetValue(dto)));
         }
     }
 
@@ -82,7 +88,7 @@ public sealed class TodoMapperTests
         var entity = request.ToEntity(Now);
 
         Assert.NotEqual(Guid.Empty, entity.Id);
-        Assert.Equal(TodoPriority.Low, entity.Priority);
+        Assert.Equal(TodoItemPriority.Low, entity.Priority);
         Assert.False(entity.IsCompleted);
         Assert.Null(entity.CompletedAtUtc);
         Assert.Equal(Now, entity.CreatedAtUtc);
@@ -189,7 +195,7 @@ public sealed class TodoMapperTests
         {
             Assert.Equal("Týdenní report", entity.Title);
             Assert.Equal("Shrnout týden.", entity.Description);
-            Assert.Equal(TodoPriority.High, entity.Priority);
+            Assert.Equal(TodoItemPriority.High, entity.Priority);
         });
     }
 
@@ -235,7 +241,7 @@ public sealed class TodoMapperTests
 
         Assert.Equal("Nový název", entity.Title);
         Assert.Equal("Nový popis", entity.Description);
-        Assert.Equal(TodoPriority.Low, entity.Priority);
+        Assert.Equal(TodoItemPriority.Low, entity.Priority);
         Assert.Equal(Now, entity.UpdatedAtUtc);
     }
 
@@ -338,6 +344,50 @@ public sealed class TodoMapperTests
         entity = isCompleted ? entity.Complete(Now) : entity.Reopen(Now);
 
         Assert.Equal(Now, entity.UpdatedAtUtc);
+    }
+
+    #endregion
+
+    #region Priorita
+
+    [Theory]
+    [InlineData(TodoItemPriority.Low, TodoPriority.Low)]
+    [InlineData(TodoItemPriority.Normal, TodoPriority.Normal)]
+    [InlineData(TodoItemPriority.High, TodoPriority.High)]
+    public void ToDto_EveryPriority_MapsToSameNamedValue(TodoItemPriority priority, TodoPriority expected)
+    {
+        Assert.Equal(expected, priority.ToDto());
+    }
+
+    [Theory]
+    [InlineData(TodoPriority.Low, TodoItemPriority.Low)]
+    [InlineData(TodoPriority.Normal, TodoItemPriority.Normal)]
+    [InlineData(TodoPriority.High, TodoItemPriority.High)]
+    public void ToEntity_EveryPriority_MapsToSameNamedValue(TodoPriority priority, TodoItemPriority expected)
+    {
+        Assert.Equal(expected, priority.ToEntity());
+    }
+
+    [Fact]
+    public void PriorityEnums_BothLayers_HaveSameNamesAndValues()
+    {
+        // Pojistka: přibude-li hodnota jen v jednom výčtu, převod by pro ni vyhodil výjimku.
+        Assert.Equal(Enum.GetNames<TodoPriority>(), Enum.GetNames<TodoItemPriority>());
+        Assert.Equal(
+            Enum.GetValues<TodoPriority>().Select(value => (int)value),
+            Enum.GetValues<TodoItemPriority>().Select(value => (int)value));
+    }
+
+    [Fact]
+    public void ToDto_UnknownPriority_ThrowsArgumentOutOfRange()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => ((TodoItemPriority)99).ToDto());
+    }
+
+    [Fact]
+    public void ToEntity_UnknownPriority_ThrowsArgumentOutOfRange()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => ((TodoPriority)99).ToEntity());
     }
 
     #endregion

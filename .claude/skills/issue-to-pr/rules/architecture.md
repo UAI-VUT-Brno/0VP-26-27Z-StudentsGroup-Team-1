@@ -3,7 +3,7 @@
 UAI.ZeroVP is a .NET 10 ToDo REST API in three projects. Dependencies point one way only:
 
 ```text
-UAI.ZeroVP.DTO  ◄──  UAI.ZeroVP.Data  ◄──  UAI.ZeroVP.API
+UAI.ZeroVP.DTO  ◄──  UAI.ZeroVP.API  ──►  UAI.ZeroVP.Data
 ```
 
 ## Scope of a change
@@ -16,11 +16,11 @@ UAI.ZeroVP.DTO  ◄──  UAI.ZeroVP.Data  ◄──  UAI.ZeroVP.API
 
 | Project | Put here | Never put here |
 |---|---|---|
-| **DTO** `src/UAI.ZeroVP.DTO` | Request and response contracts as `sealed record`, shared enums (`TodoPriority`), DataAnnotations validation, JSON converters for contract types | references to Data or API, entities, business logic |
-| **Data** `src/UAI.ZeroVP.Data` | Entity `TodoItem`, `ITodoRepository`, its implementations, options classes, DI registration (`DataServiceCollectionExtensions`) | ASP.NET Core types, HTTP status codes, DTO mapping |
+| **DTO** `src/UAI.ZeroVP.DTO` | Request and response contracts as `sealed record`, contract enums (`TodoPriority`), DataAnnotations validation, JSON converters for contract types | references to Data or API, entities, business logic |
+| **Data** `src/UAI.ZeroVP.Data` | Entity `TodoItem` and its enums (`TodoItemPriority`), `ITodoRepository`, its implementations, options classes, DI registration (`DataServiceCollectionExtensions`) | references to DTO, ASP.NET Core types, HTTP status codes, DTO mapping |
 | **API** `src/UAI.ZeroVP.API` | Controllers, mapping entity ↔ DTO (`Mapping/TodoMapper.cs`), ProblemDetails responses, MCP tools (`Mcp/`), OpenAPI transformers, configuration in `Program.cs` and the `Startup/` extension methods (`TodoServiceExtensions` for services, `TodoPipelineExtensions` for middleware and endpoints) | storage logic, direct file access |
 
-- Data may reference DTO only for shared enums such as `TodoPriority`.
+- Data never references DTO. When the entity needs a value the contract also has, such as the priority, Data gets its own type and `TodoMapper` converts between the two with an explicit `switch`, never a cast.
 - Controllers and MCP tools depend on `ITodoRepository` only, never on a concrete repository.
 - Mapping is done with extension methods in `TodoMapper` (`ToDto`, `ToEntity`, `ApplyTo`). Do not map inside controllers.
 - Internal entity fields (for example `UpdatedAtUtc`) never appear in a DTO.

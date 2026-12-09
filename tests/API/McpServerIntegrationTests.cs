@@ -8,7 +8,6 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
-using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Tests.API;
 
@@ -175,7 +174,7 @@ public sealed class McpServerIntegrationTests : IClassFixture<McpServerIntegrati
         using var scope = services.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<ITodoRepository>();
         var start = new DateTimeOffset(2026, 1, 1, 8, 0, 0, TimeSpan.Zero);
-        var priorities = Enum.GetValues<TodoPriority>();
+        var priorities = Enum.GetValues<TodoItemPriority>();
 
         return await repository.AddRangeAsync(Enumerable.Range(0, TaskCount).Select(i => new TodoItem
         {

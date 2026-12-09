@@ -2,7 +2,6 @@
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
-using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Tests.Data;
 
@@ -20,7 +19,7 @@ public sealed class InMemoryTodoRepositoryTests
 
     private static TodoItem CreateItem(
         string title = "Úkol",
-        TodoPriority priority = TodoPriority.Normal,
+        TodoItemPriority priority = TodoItemPriority.Normal,
         bool isCompleted = false,
         DateTimeOffset? createdAtUtc = null,
         DateTimeOffset? dueAtUtc = null,
@@ -407,10 +406,10 @@ public sealed class InMemoryTodoRepositoryTests
         var repository = CreateEmptyRepository();
 
         // Vkládá se záměrně v "nesprávném" pořadí, aby řazení nemohlo projít náhodou.
-        await repository.AddAsync(CreateItem("Low", TodoPriority.Low, createdAtUtc: Now.AddHours(-3)));
-        await repository.AddAsync(CreateItem("High novější", TodoPriority.High, createdAtUtc: Now.AddHours(-1)));
-        await repository.AddAsync(CreateItem("Normal", TodoPriority.Normal, createdAtUtc: Now.AddHours(-4)));
-        await repository.AddAsync(CreateItem("High starší", TodoPriority.High, createdAtUtc: Now.AddHours(-2)));
+        await repository.AddAsync(CreateItem("Low", TodoItemPriority.Low, createdAtUtc: Now.AddHours(-3)));
+        await repository.AddAsync(CreateItem("High novější", TodoItemPriority.High, createdAtUtc: Now.AddHours(-1)));
+        await repository.AddAsync(CreateItem("Normal", TodoItemPriority.Normal, createdAtUtc: Now.AddHours(-4)));
+        await repository.AddAsync(CreateItem("High starší", TodoItemPriority.High, createdAtUtc: Now.AddHours(-2)));
 
         var titles = (await repository.GetAllAsync()).Select(item => item.Title);
 
@@ -440,13 +439,13 @@ public sealed class InMemoryTodoRepositoryTests
         var item = CreateItem("Původní");
         await repository.AddAsync(item);
 
-        item = item with { Title = "Nový název", Priority = TodoPriority.High };
+        item = item with { Title = "Nový název", Priority = TodoItemPriority.High };
         var updated = await repository.UpdateAsync(item);
 
         Assert.NotNull(updated);
         var stored = await repository.GetByIdAsync(item.Id);
         Assert.Equal("Nový název", stored!.Title);
-        Assert.Equal(TodoPriority.High, stored.Priority);
+        Assert.Equal(TodoItemPriority.High, stored.Priority);
     }
 
     [Fact]
