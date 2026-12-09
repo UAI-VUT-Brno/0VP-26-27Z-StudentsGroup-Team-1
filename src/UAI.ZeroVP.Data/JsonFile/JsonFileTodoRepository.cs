@@ -2,6 +2,7 @@
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
+using UAI.ZeroVP.Data.SampleData;
 
 namespace UAI.ZeroVP.Data.JsonFile;
 
@@ -12,8 +13,9 @@ namespace UAI.ZeroVP.Data.JsonFile;
 /// soubor hned uloží. Instance tak vidí změny ostatních a souběžné zápisy se nepřepisují.
 /// </para>
 /// <para>
-/// Samotnou logiku operací (řazení, filtr, "všechno, nebo nic" u dávky) nepíšeme znovu:
-/// nad načtenými úkoly se pro každou operaci vytvoří <see cref="InMemoryTodoRepository"/>.
+/// Samotné operace (řazení, filtr, "všechno, nebo nic" u dávky, kontrola verze) dělá
+/// <see cref="TodoCollection"/> naplněná úkoly ze souboru – stejná, jakou používá
+/// <see cref="InMemoryTodoRepository"/>. Tato třída k ní přidává jen zámek a práci se souborem.
 /// </para>
 /// </summary>
 public sealed class JsonFileTodoRepository : ITodoRepository
@@ -36,7 +38,7 @@ public sealed class JsonFileTodoRepository : ITodoRepository
     /// <summary>Vytvoří úložiště nad souborem, se kterým pracuje <paramref name="store"/>.</summary>
     /// <param name="store">Čtení a zápis souboru s úkoly.</param>
     /// <param name="storageOptions">Nastavení souboru – z něj se bere čekání na zámek.</param>
-    /// <param name="options">Nastavení ukázkových dat pro případ, že soubor ještě neexistuje.</param>
+    /// <param name="options">Zda začít ukázkovými daty, když soubor ještě neexistuje nebo je poškozený.</param>
     /// <param name="timeProvider">Zdroj času – umožňuje čas podvrhnout v testech.</param>
     public JsonFileTodoRepository(
         JsonFileTodoStore store,
@@ -56,18 +58,18 @@ public sealed class JsonFileTodoRepository : ITodoRepository
 
     /// <inheritdoc />
     public Task<IReadOnlyList<TodoItem>> GetAllAsync(string? userId = null, bool? isCompleted = null, CancellationToken cancellationToken = default) =>
-    ExecuteAsync(repository => repository.GetAllAsync(userId, isCompleted, cancellationToken), isWrite: false, cancellationToken);
+        ExecuteAsync(tasks => tasks.GetAll(userId, isCompleted), isWrite: false, cancellationToken);
 
     /// <inheritdoc />
     public Task<TodoItem?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-        ExecuteAsync(repository => repository.GetByIdAsync(id, cancellationToken), isWrite: false, cancellationToken);
+        ExecuteAsync(tasks => tasks.GetById(id), isWrite: false, cancellationToken);
 
     /// <inheritdoc />
     public Task<TodoItem> AddAsync(TodoItem item, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(item);
 
-        return ExecuteAsync(repository => repository.AddAsync(item, cancellationToken), isWrite: true, cancellationToken);
+        return ExecuteAsync(tasks => tasks.Add(item), isWrite: true, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -75,7 +77,7 @@ public sealed class JsonFileTodoRepository : ITodoRepository
     {
         ArgumentNullException.ThrowIfNull(items);
 
-        return ExecuteAsync(repository => repository.AddRangeAsync(items, cancellationToken), isWrite: true, cancellationToken);
+        return ExecuteAsync(tasks => tasks.AddRange(items), isWrite: true, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -83,16 +85,16 @@ public sealed class JsonFileTodoRepository : ITodoRepository
     {
         ArgumentNullException.ThrowIfNull(item);
 
-        return ExecuteAsync(repository => repository.UpdateAsync(item, cancellationToken), isWrite: true, cancellationToken);
+        return ExecuteAsync(tasks => tasks.Update(item), isWrite: true, cancellationToken);
     }
 
     /// <inheritdoc />
     public Task<bool> DeleteAsync(Guid id, int? expectedVersion = null, CancellationToken cancellationToken = default) =>
-        ExecuteAsync(repository => repository.DeleteAsync(id, expectedVersion, cancellationToken), isWrite: true, cancellationToken);
+        ExecuteAsync(tasks => tasks.Delete(id, expectedVersion), isWrite: true, cancellationToken);
 
     /// <inheritdoc />
     public Task<int> CountAsync(CancellationToken cancellationToken = default) =>
-        ExecuteAsync(repository => repository.CountAsync(cancellationToken), isWrite: false, cancellationToken);
+        ExecuteAsync(tasks => tasks.Count, isWrite: false, cancellationToken);
 
     /// <summary>
     /// Zamkne soubor, načte z něj úkoly, provede nad nimi operaci a po zápisu soubor uloží.
@@ -108,7 +110,7 @@ public sealed class JsonFileTodoRepository : ITodoRepository
     /// (NTFS, ext4, svazky Dockeru), ne FAT.
     /// </para>
     /// </summary>
-    private async Task<T> ExecuteAsync<T>(Func<InMemoryTodoRepository, Task<T>> operation, bool isWrite, CancellationToken cancellationToken)
+    private async Task<T> ExecuteAsync<T>(Func<TodoCollection, T> operation, bool isWrite, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -120,15 +122,15 @@ public sealed class JsonFileTodoRepository : ITodoRepository
             var fileState = FileState.Of(_store.FilePath);
             var loaded = LoadFromSnapshotOrFile(fileState);
 
-            // Úložiště v paměti si úkoly zkopíruje, takže operace snímek nezmění – ani když selže.
-            var repository = new InMemoryTodoRepository(_options, _timeProvider, loaded);
+            // Kolekce si úkoly zkopíruje, takže operace snímek nezmění – ani když selže.
+            var tasks = new TodoCollection(loaded ?? CreateStartingItems());
 
-            var result = await operation(repository);
+            cancellationToken.ThrowIfCancellationRequested();
+            var result = operation(tasks);
 
             if (isWrite || loaded is null)
             {
-                var items = await repository.GetAllAsync(cancellationToken: CancellationToken.None);
-                SaveAndRememberSnapshot(items, fileState);
+                SaveAndRememberSnapshot(tasks.GetAll(), fileState);
             }
 
             return result;
@@ -138,6 +140,12 @@ public sealed class JsonFileTodoRepository : ITodoRepository
             _processLock.Release();
         }
     }
+
+    /// <summary>
+    /// Úkoly, kterými začíná chybějící nebo poškozený soubor: ukázková data, pokud jsou zapnutá, jinak žádné.
+    /// </summary>
+    private IReadOnlyList<TodoItem> CreateStartingItems() =>
+        _options.SeedSampleData ? TodoSampleData.Create(_timeProvider.GetUtcNow()) : [];
 
     /// <summary>
     /// Vrátí úkoly ze snímku, pokud se soubor od posledního přístupu této instance nezměnil;

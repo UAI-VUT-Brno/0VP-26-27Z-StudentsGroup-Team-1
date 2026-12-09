@@ -1,5 +1,4 @@
-﻿using Microsoft.Extensions.Time.Testing;
-using UAI.ZeroVP.Data.Abstractions;
+﻿using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
 
@@ -14,8 +13,7 @@ public sealed class InMemoryTodoRepositoryTests
     private static readonly DateTimeOffset Now = new(2026, 9, 1, 12, 0, 0, TimeSpan.Zero);
 
     /// <summary>Prázdné úložiště – většina testů si data vkládá sama.</summary>
-    private static InMemoryTodoRepository CreateEmptyRepository() =>
-        new(new InMemoryTodoOptions { SeedSampleData = false });
+    private static InMemoryTodoRepository CreateEmptyRepository() => new();
 
     private static TodoItem CreateItem(
         string title = "Úkol",
@@ -35,41 +33,24 @@ public sealed class InMemoryTodoRepositoryTests
             UpdatedAtUtc = createdAtUtc ?? Now
         };
 
-    #region Ukázková data
+    #region Počáteční úkoly
 
     [Fact]
-    public async Task Constructor_SeedEnabled_AddsFourSampleItems()
+    public async Task Constructor_WithoutItems_IsEmpty()
     {
-        var repository = new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = true });
-
-        Assert.Equal(4, await repository.CountAsync());
-    }
-
-    [Fact]
-    public async Task Constructor_WithoutOptions_SeedsByDefault()
-    {
-        var repository = new InMemoryTodoRepository();
-
-        Assert.Equal(4, await repository.CountAsync());
-    }
-
-    [Fact]
-    public async Task Constructor_SeedDisabled_IsEmpty()
-    {
+        // Úložiště samo nic nevkládá; ukázková data dostane jako počáteční úkoly (TodoSampleDataTests).
         var repository = CreateEmptyRepository();
 
         Assert.Equal(0, await repository.CountAsync());
     }
 
     [Fact]
-    public async Task Constructor_InitialItems_StoresThemInsteadOfSampleData()
+    public async Task Constructor_InitialItems_StoresThem()
     {
         var first = CreateItem("První");
         var second = CreateItem("Druhý", dueAtUtc: Now.AddDays(1));
 
-        var repository = new InMemoryTodoRepository(
-            new InMemoryTodoOptions { SeedSampleData = true },
-            initialItems: [first, second]);
+        var repository = new InMemoryTodoRepository(initialItems: [first, second]);
 
         var items = await repository.GetAllAsync();
         Assert.Equal(2, items.Count);
@@ -80,9 +61,7 @@ public sealed class InMemoryTodoRepositoryTests
     public async Task Constructor_EmptyInitialItems_DoesNotSeed()
     {
         // Prázdný soubor z minulého běhu znamená "uživatel vše smazal", ne "začni od nuly".
-        var repository = new InMemoryTodoRepository(
-            new InMemoryTodoOptions { SeedSampleData = true },
-            initialItems: []);
+        var repository = new InMemoryTodoRepository(initialItems: []);
 
         Assert.Equal(0, await repository.CountAsync());
     }
@@ -96,29 +75,6 @@ public sealed class InMemoryTodoRepositoryTests
         var changed = item with { Title = "Změněno zvenčí" };
 
         Assert.Equal("Původní název", (await repository.GetByIdAsync(item.Id))!.Title);
-    }
-
-    [Fact]
-    public async Task Constructor_Seed_UsesInjectedTimeProvider()
-    {
-        var timeProvider = new FakeTimeProvider(Now);
-
-        var repository = new InMemoryTodoRepository(new InMemoryTodoOptions(), timeProvider);
-
-        // Ukázkové úkoly vznikly "v minulosti" vůči podvrženému času, ne vůči skutečným hodinám.
-        var items = await repository.GetAllAsync();
-        Assert.All(items, item => Assert.InRange(item.CreatedAtUtc, Now.AddDays(-2), Now));
-    }
-
-    [Fact]
-    public async Task Constructor_Seed_CompletedItemsHaveCompletionTime()
-    {
-        var repository = new InMemoryTodoRepository();
-
-        var items = await repository.GetAllAsync();
-
-        Assert.Contains(items, item => item.IsCompleted);
-        Assert.All(items, item => Assert.Equal(item.IsCompleted, item.CompletedAtUtc is not null));
     }
 
     #endregion

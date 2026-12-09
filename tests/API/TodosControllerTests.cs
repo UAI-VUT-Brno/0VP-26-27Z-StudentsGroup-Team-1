@@ -20,7 +20,7 @@ public sealed class TodosControllerTests
 {
     private static readonly DateTimeOffset Now = new(2026, 9, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly InMemoryTodoRepository _repository = new(new InMemoryTodoOptions { SeedSampleData = false });
+    private readonly InMemoryTodoRepository _repository = new();
     private readonly FakeTimeProvider _timeProvider = new(Now);
 
     private TodosController CreateController(ITodoRepository? repository = null) =>
