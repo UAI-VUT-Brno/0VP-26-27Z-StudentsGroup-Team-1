@@ -10,7 +10,13 @@ namespace UAI.ZeroVP.Tests.Data;
 /// Úložiště nad sdíleným souborem JSON. Dvě instance API se tu simulují dvěma repozitáři
 /// nad stejným souborem – každý má vlastní zámek v procesu, takže se hlídají jen zámkem souboru,
 /// stejně jako dva samostatné procesy.
+/// <para>
+/// Souběžné zápisy čekají na zámek souboru s časovým limitem. Zámek nemá frontu, takže čekající
+/// instance často počká, až druhá zpracuje všechny své zápisy, a doba čekání roste se zátěží
+/// počítače. Souběžně s ostatními testy se tak mohla dostat přes limit; proto třída běží samostatně.
+/// </para>
 /// </summary>
+[Collection(TimingSensitiveCollection.Name)]
 public sealed class JsonFileTodoRepositoryTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "uai-zerovp-json-tests", Guid.NewGuid().ToString("N"));
