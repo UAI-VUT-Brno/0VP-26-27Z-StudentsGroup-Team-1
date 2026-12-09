@@ -18,7 +18,7 @@ UAI.ZeroVP.DTO  ◄──  UAI.ZeroVP.Data  ◄──  UAI.ZeroVP.API
 |---|---|---|
 | **DTO** `src/UAI.ZeroVP.DTO` | Request and response contracts as `sealed record`, shared enums (`TodoPriority`), DataAnnotations validation, JSON converters for contract types | references to Data or API, entities, business logic |
 | **Data** `src/UAI.ZeroVP.Data` | Entity `TodoItem`, `ITodoRepository`, its implementations, options classes, DI registration (`DataServiceCollectionExtensions`) | ASP.NET Core types, HTTP status codes, DTO mapping |
-| **API** `src/UAI.ZeroVP.API` | Controllers, mapping entity ↔ DTO (`Mapping/TodoMapper.cs`), ProblemDetails responses, MCP tools (`Mcp/`), OpenAPI transformers, `Program.cs` configuration | storage logic, direct file access |
+| **API** `src/UAI.ZeroVP.API` | Controllers, mapping entity ↔ DTO (`Mapping/TodoMapper.cs`), ProblemDetails responses, MCP tools (`Mcp/`), OpenAPI transformers, configuration in `Program.cs` and the `Startup/` extension methods (`TodoServiceExtensions` for services, `TodoPipelineExtensions` for middleware and endpoints) | storage logic, direct file access |
 
 - Data may reference DTO only for shared enums such as `TodoPriority`.
 - Controllers and MCP tools depend on `ITodoRepository` only, never on a concrete repository.
@@ -54,7 +54,7 @@ When you add or change a repository method:
 
 ## Configuration
 
-- New settings go in a configuration section, read in `Program.cs` with a default value. Example: `builder.Configuration.GetValue("Section:Key", default)`.
+- New settings go in a configuration section, read with a default value in the matching `Startup/` extension method: service settings in `TodoServiceExtensions` (`builder.Configuration.GetValue("Section:Key", default)`), middleware and endpoint settings in `TodoPipelineExtensions` (`app.Configuration.GetValue("Section:Key", default)`).
 - Every new setting must also work as an environment variable with a double underscore (`Section__Key`), which is how Docker passes it.
 - Document every new setting in `README.md` or the relevant file in `docs/`.
 
