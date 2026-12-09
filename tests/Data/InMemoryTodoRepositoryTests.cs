@@ -94,7 +94,7 @@ public sealed class InMemoryTodoRepositoryTests
         var item = CreateItem("Původní název");
         var repository = new InMemoryTodoRepository(initialItems: [item]);
 
-        item.Title = "Změněno zvenčí";
+        var changed = item with { Title = "Změněno zvenčí" };
 
         Assert.Equal("Původní název", (await repository.GetByIdAsync(item.Id))!.Title);
     }
@@ -146,7 +146,7 @@ public sealed class InMemoryTodoRepositoryTests
         var item = CreateItem("Původní");
 
         var returned = await repository.AddAsync(item);
-        returned.Title = "Změněno přes vrácenou instanci";
+        var changed = returned with { Title = "Změněno přes vrácenou instanci" };
 
         Assert.NotSame(item, returned);
         Assert.Equal("Původní", (await repository.GetByIdAsync(item.Id))!.Title);
@@ -159,7 +159,7 @@ public sealed class InMemoryTodoRepositoryTests
         var item = CreateItem("Původní");
 
         await repository.AddAsync(item);
-        item.Title = "Změněno přes vstupní instanci";
+        var changed = item with { Title = "Změněno přes vstupní instanci" };
 
         Assert.Equal("Původní", (await repository.GetByIdAsync(item.Id))!.Title);
     }
@@ -213,7 +213,7 @@ public sealed class InMemoryTodoRepositoryTests
         var items = new[] { CreateItem("První"), CreateItem("Druhý"), CreateItem("Třetí") };
 
         var returned = await repository.AddRangeAsync(items);
-        returned[0].Title = "Změněno přes vrácenou instanci";
+        var changed = returned[0] with { Title = "Změněno přes vrácenou instanci" };
 
         Assert.Equal(items.Select(item => item.Id), returned.Select(item => item.Id));
         Assert.All(returned.Zip(items), pair => Assert.NotSame(pair.Second, pair.First));
@@ -307,7 +307,7 @@ public sealed class InMemoryTodoRepositoryTests
         await repository.AddAsync(item);
 
         var loaded = await repository.GetByIdAsync(item.Id);
-        loaded!.Title = "Změněno bez UpdateAsync";
+        var changed = loaded! with { Title = "Změněno bez UpdateAsync" };
 
         Assert.Equal("Původní", (await repository.GetByIdAsync(item.Id))!.Title);
     }
@@ -424,7 +424,7 @@ public sealed class InMemoryTodoRepositoryTests
         var item = CreateItem("Původní");
         await repository.AddAsync(item);
 
-        (await repository.GetAllAsync())[0].Title = "Změněno bez UpdateAsync";
+        var changed = (await repository.GetAllAsync())[0] with { Title = "Změněno bez UpdateAsync" };
 
         Assert.Equal("Původní", (await repository.GetByIdAsync(item.Id))!.Title);
     }
@@ -434,30 +434,29 @@ public sealed class InMemoryTodoRepositoryTests
     #region Aktualizace
 
     [Fact]
-    public async Task UpdateAsync_ExistingItem_ReturnsTrueAndStoresChanges()
+    public async Task UpdateAsync_ExistingItem_ReturnsSavedTaskAndStoresChanges()
     {
         var repository = CreateEmptyRepository();
         var item = CreateItem("Původní");
         await repository.AddAsync(item);
 
-        item.Title = "Nový název";
-        item.Priority = TodoPriority.High;
+        item = item with { Title = "Nový název", Priority = TodoPriority.High };
         var updated = await repository.UpdateAsync(item);
 
-        Assert.True(updated);
+        Assert.NotNull(updated);
         var stored = await repository.GetByIdAsync(item.Id);
         Assert.Equal("Nový název", stored!.Title);
         Assert.Equal(TodoPriority.High, stored.Priority);
     }
 
     [Fact]
-    public async Task UpdateAsync_UnknownItem_ReturnsFalseAndDoesNotAddIt()
+    public async Task UpdateAsync_UnknownItem_ReturnsNullAndDoesNotAddIt()
     {
         var repository = CreateEmptyRepository();
 
         var updated = await repository.UpdateAsync(CreateItem());
 
-        Assert.False(updated);
+        Assert.Null(updated);
         Assert.Equal(0, await repository.CountAsync());
     }
 
@@ -468,9 +467,9 @@ public sealed class InMemoryTodoRepositoryTests
         var item = CreateItem("Původní");
         await repository.AddAsync(item);
 
-        item.Title = "Uloženo";
+        item = item with { Title = "Uloženo" };
         await repository.UpdateAsync(item);
-        item.Title = "Změněno po uložení";
+        var changed = item with { Title = "Změněno po uložení" };
 
         Assert.Equal("Uloženo", (await repository.GetByIdAsync(item.Id))!.Title);
     }
@@ -488,18 +487,17 @@ public sealed class InMemoryTodoRepositoryTests
     {
         // Všechny změny vycházejí ze stejné načtené verze. Uložit se smí jen jedna,
         // ostatní dostanou konflikt – jinak by se změny tiše přepisovaly (lost update).
-        // Žádná nesmí vrátit false: v API by to byla falešná 404.
+        // Žádná nesmí vrátit null: v API by to byla falešná 404.
         var repository = CreateEmptyRepository();
         var item = CreateItem();
         await repository.AddAsync(item);
 
         var outcomes = await Task.WhenAll(Enumerable.Range(0, 1000).Select(i => Task.Run(async () =>
         {
-            var copy = item.Clone();
-            copy.Title = $"Verze {i}";
+            var copy = item with { Title = $"Verze {i}" };
             try
             {
-                return await repository.UpdateAsync(copy) ? "updated" : "not found";
+                return await repository.UpdateAsync(copy) is not null ? "updated" : "not found";
             }
             catch (TodoConcurrencyException)
             {
@@ -513,17 +511,50 @@ public sealed class InMemoryTodoRepositoryTests
     }
 
     [Fact]
-    public async Task UpdateAsync_Success_IncrementsVersionInStoreAndInInput()
+    public async Task UpdateAsync_Success_IncrementsVersionInStoreAndInResult()
     {
         var repository = CreateEmptyRepository();
         var item = CreateItem();
         await repository.AddAsync(item);
 
-        Assert.True(await repository.UpdateAsync(item));
-        Assert.True(await repository.UpdateAsync(item));
+        // Druhá změna vychází z vráceného úkolu – jen ten nese novou verzi.
+        var first = await repository.UpdateAsync(item);
+        Assert.NotNull(first);
+        var second = await repository.UpdateAsync(first);
+        Assert.NotNull(second);
 
-        Assert.Equal(2, item.Version);
+        Assert.Equal(2, second.Version);
         Assert.Equal(2, (await repository.GetByIdAsync(item.Id))!.Version);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_Success_DoesNotChangeInput()
+    {
+        var repository = CreateEmptyRepository();
+        var item = CreateItem();
+        await repository.AddAsync(item);
+
+        var saved = await repository.UpdateAsync(item);
+
+        Assert.NotNull(saved);
+        Assert.NotSame(item, saved);
+        Assert.Equal(0, item.Version);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ModifyingResult_DoesNotChangeStoredItem()
+    {
+        var repository = CreateEmptyRepository();
+        var item = CreateItem("Původní");
+        await repository.AddAsync(item);
+
+        var saved = await repository.UpdateAsync(item);
+        Assert.NotNull(saved);
+        var changed = saved with { Title = "Změněno bez UpdateAsync" };
+
+        var stored = await repository.GetByIdAsync(item.Id);
+        Assert.NotNull(stored);
+        Assert.Equal("Původní", stored.Title);
     }
 
     [Fact]
@@ -534,10 +565,10 @@ public sealed class InMemoryTodoRepositoryTests
         await repository.AddAsync(item);
         var stale = item.Clone();
 
-        item.Title = "První změna";
+        item = item with { Title = "První změna" };
         await repository.UpdateAsync(item);
 
-        stale.Title = "Změna ze staré verze";
+        stale = stale with { Title = "Změna ze staré verze" };
         var exception = await Assert.ThrowsAsync<TodoConcurrencyException>(() => repository.UpdateAsync(stale));
 
         Assert.Equal(0, exception.ExpectedVersion);

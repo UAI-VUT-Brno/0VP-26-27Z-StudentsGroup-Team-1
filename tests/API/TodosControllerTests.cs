@@ -424,7 +424,7 @@ public sealed class TodosControllerTests
 
     /// <summary>
     /// Napodobí souběh: úkol mezi načtením a uložením smaže jiný požadavek.
-    /// Kontroler ho načte, ale <c>UpdateAsync</c> už vrátí <c>false</c>.
+    /// Kontroler ho načte, ale <c>UpdateAsync</c> už vrátí <c>null</c>.
     /// </summary>
     private sealed class DeletedBeforeUpdateRepository(ITodoRepository inner) : ITodoRepository
     {
@@ -440,7 +440,7 @@ public sealed class TodosControllerTests
         public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) =>
             inner.AddRangeAsync(items, cancellationToken);
 
-        public async Task<bool> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default)
+        public async Task<TodoItem?> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default)
         {
             await inner.DeleteAsync(item.Id, cancellationToken);
             return await inner.UpdateAsync(item, cancellationToken);

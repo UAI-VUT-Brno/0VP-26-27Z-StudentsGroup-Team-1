@@ -142,7 +142,7 @@ public sealed class JsonFileTodoStoreTests : IDisposable
     public void Save_WritesReadableJson()
     {
         var item = CreateItem();
-        item.Priority = TodoPriority.High;
+        item = item with { Priority = TodoPriority.High };
 
         CreateStore().Save([item]);
         var json = File.ReadAllText(FilePath);

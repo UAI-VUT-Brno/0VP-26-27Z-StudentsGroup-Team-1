@@ -62,42 +62,27 @@ public static class TodoMapper
         };
 
         return WeeklySchedule.GetDueDates(firstDueAtUtc, request.RepeatCount)
-            .Select(dueAtUtc =>
-            {
-                var entity = template.ToEntity(nowUtc);
-                entity.DueAtUtc = dueAtUtc;
-                return entity;
-            })
+            .Select(dueAtUtc => template.ToEntity(nowUtc) with { DueAtUtc = dueAtUtc })
             .ToList();
     }
 
     /// <summary>
-    /// Promítne data z požadavku do existující entity (úplná aktualizace včetně termínu). Uživatel se nemění.
-    /// Hlídá i přechod stavu dokončení, aby <c>CompletedAtUtc</c> odpovídal příznaku.
+    /// Vrátí novou entitu s daty z požadavku (úplná aktualizace včetně termínu); předaná entita se nemění.
+    /// Uživatel se nemění. Stav dokončení nastaví <see cref="TodoItem.Complete"/> nebo
+    /// <see cref="TodoItem.Reopen"/>, aby <c>CompletedAtUtc</c> odpovídal příznaku.
     /// </summary>
-    public static void ApplyTo(this UpdateTodoItemRequest request, TodoItem entity, DateTimeOffset nowUtc)
+    public static TodoItem ApplyTo(this UpdateTodoItemRequest request, TodoItem entity, DateTimeOffset nowUtc)
     {
-        entity.Title = request.Title.Trim();
-        entity.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
-        entity.Priority = request.Priority;
-        entity.DueAtUtc = request.DueAtUtc?.ToUniversalTime();
-        entity.SetCompletionState(request.IsCompleted, nowUtc);
-        entity.UpdatedAtUtc = nowUtc;
-    }
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(entity);
 
-    /// <summary>Nastaví příznak dokončení a dopočítá čas dokončení.</summary>
-    public static void SetCompletionState(this TodoItem entity, bool isCompleted, DateTimeOffset nowUtc)
-    {
-        if (isCompleted && !entity.IsCompleted)
-        {
-            entity.CompletedAtUtc = nowUtc;
-        }
-        else if (!isCompleted)
-        {
-            entity.CompletedAtUtc = null;
-        }
+        var edited = entity.Edit(
+            request.Title.Trim(),
+            string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+            request.Priority,
+            request.DueAtUtc?.ToUniversalTime(),
+            nowUtc);
 
-        entity.IsCompleted = isCompleted;
-        entity.UpdatedAtUtc = nowUtc;
+        return request.IsCompleted ? edited.Complete(nowUtc) : edited.Reopen(nowUtc);
     }
 }

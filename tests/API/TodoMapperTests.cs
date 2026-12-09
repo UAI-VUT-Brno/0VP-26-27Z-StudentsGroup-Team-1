@@ -231,7 +231,7 @@ public sealed class TodoMapperTests
             Priority = TodoPriority.Low
         };
 
-        request.ApplyTo(entity, Now);
+        entity = request.ApplyTo(entity, Now);
 
         Assert.Equal("Nový název", entity.Title);
         Assert.Equal("Nový popis", entity.Description);
@@ -244,7 +244,7 @@ public sealed class TodoMapperTests
     {
         var entity = CreateEntity();
 
-        new UpdateTodoItemRequest { Title = "Úkol" }.ApplyTo(entity, Now);
+        entity = new UpdateTodoItemRequest { Title = "Úkol" }.ApplyTo(entity, Now);
 
         Assert.Equal("jan.novak", entity.UserId);
     }
@@ -257,7 +257,7 @@ public sealed class TodoMapperTests
     {
         var entity = CreateEntity();
 
-        new UpdateTodoItemRequest { Title = "Úkol", Description = description }.ApplyTo(entity, Now);
+        entity = new UpdateTodoItemRequest { Title = "Úkol", Description = description }.ApplyTo(entity, Now);
 
         Assert.Null(entity.Description);
     }
@@ -268,7 +268,7 @@ public sealed class TodoMapperTests
         var entity = CreateEntity();
         var originalId = entity.Id;
 
-        new UpdateTodoItemRequest { Title = "Úkol" }.ApplyTo(entity, Now);
+        entity = new UpdateTodoItemRequest { Title = "Úkol" }.ApplyTo(entity, Now);
 
         Assert.Equal(originalId, entity.Id);
         Assert.Equal(CreatedAt, entity.CreatedAtUtc);
@@ -279,7 +279,7 @@ public sealed class TodoMapperTests
     {
         var entity = CreateEntity(isCompleted: false);
 
-        new UpdateTodoItemRequest { Title = "Úkol", IsCompleted = true }.ApplyTo(entity, Now);
+        entity = new UpdateTodoItemRequest { Title = "Úkol", IsCompleted = true }.ApplyTo(entity, Now);
 
         Assert.True(entity.IsCompleted);
         Assert.Equal(Now, entity.CompletedAtUtc);
@@ -287,28 +287,28 @@ public sealed class TodoMapperTests
 
     #endregion
 
-    #region SetCompletionState
+    #region Complete a Reopen
 
     [Fact]
-    public void SetCompletionState_CompletingOpenItem_SetsCompletionTimeToNow()
+    public void Complete_OpenItem_SetsCompletionTimeToNow()
     {
         var entity = CreateEntity(isCompleted: false);
 
-        entity.SetCompletionState(isCompleted: true, Now);
+        entity = entity.Complete(Now);
 
         Assert.True(entity.IsCompleted);
         Assert.Equal(Now, entity.CompletedAtUtc);
     }
 
     [Fact]
-    public void SetCompletionState_CompletingAlreadyCompletedItem_KeepsOriginalCompletionTime()
+    public void Complete_AlreadyCompletedItem_KeepsOriginalCompletionTime()
     {
         // Opakované POST /complete (nebo PUT s IsCompleted = true) nesmí přepsat,
         // kdy byl úkol skutečně dokončen.
         var entity = CreateEntity(isCompleted: true);
         var originalCompletedAt = entity.CompletedAtUtc;
 
-        entity.SetCompletionState(isCompleted: true, Now);
+        entity = entity.Complete(Now);
 
         Assert.Equal(originalCompletedAt, entity.CompletedAtUtc);
     }
@@ -316,11 +316,11 @@ public sealed class TodoMapperTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void SetCompletionState_Reopening_ClearsCompletionTime(bool wasCompleted)
+    public void Reopen_AnyItem_ClearsCompletionTime(bool wasCompleted)
     {
         var entity = CreateEntity(isCompleted: wasCompleted);
 
-        entity.SetCompletionState(isCompleted: false, Now);
+        entity = entity.Reopen(Now);
 
         Assert.False(entity.IsCompleted);
         Assert.Null(entity.CompletedAtUtc);
@@ -331,11 +331,11 @@ public sealed class TodoMapperTests
     [InlineData(true, true)]
     [InlineData(true, false)]
     [InlineData(false, false)]
-    public void SetCompletionState_AnyTransition_UpdatesAuditTime(bool wasCompleted, bool isCompleted)
+    public void CompleteOrReopen_AnyTransition_UpdatesAuditTime(bool wasCompleted, bool isCompleted)
     {
         var entity = CreateEntity(wasCompleted);
 
-        entity.SetCompletionState(isCompleted, Now);
+        entity = isCompleted ? entity.Complete(Now) : entity.Reopen(Now);
 
         Assert.Equal(Now, entity.UpdatedAtUtc);
     }

@@ -108,7 +108,7 @@ public sealed class HealthAndRateLimitingTests
 
         public Task<IReadOnlyList<TodoItem>> AddRangeAsync(IEnumerable<TodoItem> items, CancellationToken cancellationToken = default) => throw Failure();
 
-        public Task<bool> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default) => throw Failure();
+        public Task<TodoItem?> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default) => throw Failure();
 
         public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) => throw Failure();
 
