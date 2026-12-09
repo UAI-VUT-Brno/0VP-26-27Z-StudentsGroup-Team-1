@@ -70,6 +70,7 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
     [InlineData("POST", "/api/todos/repeat", "201 400 415 429 500")]
     [InlineData("GET", "/api/todos/{id}", "200 404 429 500")]
     [InlineData("PUT", "/api/todos/{id}", "200 400 404 409 415 429 500")]
+    [InlineData("PATCH", "/api/todos/{id}", "200 400 404 409 415 429 500")]
     [InlineData("DELETE", "/api/todos/{id}", "204 404 429 500")]
     [InlineData("POST", "/api/todos/{id}/complete", "200 404 409 429 500")]
     [InlineData("GET", "/api/info", "200 429 500")]
@@ -81,6 +82,17 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
         Assert.False(string.IsNullOrWhiteSpace(operation.Summary));
         Assert.Equal(statusCodes.Split(' '), operation.Responses!.Keys);
         Assert.All(operation.Responses.Values, response => Assert.False(string.IsNullOrWhiteSpace(response.Description)));
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/todos/{id}/complete", true)]
+    [InlineData("PATCH", "/api/todos/{id}", false)]
+    [InlineData("PUT", "/api/todos/{id}", false)]
+    public async Task Operation_IsDeprecatedOnlyWhenReplaced(string method, string path, bool deprecated)
+    {
+        var operation = GetOperation(await LoadDocumentAsync(), method, path);
+
+        Assert.Equal(deprecated, operation.Deprecated);
     }
 
     [Fact]
@@ -214,6 +226,7 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
     [Theory]
     [InlineData("POST", "/api/todos", "Údaje nového úkolu.")]
     [InlineData("PUT", "/api/todos/{id}", "Nové hodnoty úkolu.")]
+    [InlineData("PATCH", "/api/todos/{id}", "Pole, která se mají změnit.")]
     [InlineData("POST", "/api/todos/repeat", "Údaje opakovaného úkolu a počet opakování.")]
     public async Task RequestBody_IsDescribedByTheRequestParameter(string method, string path, string description)
     {
@@ -239,6 +252,9 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
     [InlineData("PUT", "/api/todos/" + MissingId, "/api/todos/{id}", "{\"title\":\"Úkol\"}", "application/json", 404)]
     [InlineData("PUT", "/api/todos/" + MissingId, "/api/todos/{id}", "Úkol", "text/plain", 415)]
     [InlineData("POST", "/api/todos/" + MissingId + "/complete", "/api/todos/{id}/complete", null, null, 404)]
+    [InlineData("PATCH", "/api/todos/" + MissingId, "/api/todos/{id}", "{\"isCompleted\":true}", "application/json", 404)]
+    [InlineData("PATCH", "/api/todos/" + MissingId, "/api/todos/{id}", "{}", "application/json", 400)]
+    [InlineData("PATCH", "/api/todos/" + MissingId, "/api/todos/{id}", "Úkol", "text/plain", 415)]
     [InlineData("DELETE", "/api/todos/" + MissingId, "/api/todos/{id}", null, null, 404)]
     [InlineData("GET", "/api/info", "/api/info", null, null, 200)]
     [InlineData("GET", "/health", "/health", null, null, 200)]
@@ -279,6 +295,25 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
         using var deleted = await SendAsync(_client, "DELETE", url);
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         await AssertDocumentedAsync(document, "DELETE", "/api/todos/{id}", deleted);
+    }
+
+    [Fact]
+    public async Task PatchCompletion_MatchesDocument()
+    {
+        var document = await LoadDocumentAsync();
+        const string body = "{\"userId\":\"jan.novak\",\"title\":\"Napsat Dockerfile\"}";
+
+        using var created = await SendAsync(_client, "POST", "/api/todos", body, "application/json");
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var url = created.Headers.Location!.AbsolutePath;
+
+        using var completed = await SendAsync(_client, "PATCH", url, "{\"isCompleted\":true}", "application/json");
+        Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+        await AssertDocumentedAsync(document, "PATCH", "/api/todos/{id}", completed);
+
+        using var reopened = await SendAsync(_client, "PATCH", url, "{\"isCompleted\":false}", "application/json");
+        Assert.Equal(HttpStatusCode.OK, reopened.StatusCode);
+        await AssertDocumentedAsync(document, "PATCH", "/api/todos/{id}", reopened);
     }
 
     [Fact]

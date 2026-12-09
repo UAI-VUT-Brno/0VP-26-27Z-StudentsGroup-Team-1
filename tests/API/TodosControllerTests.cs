@@ -410,6 +410,63 @@ public sealed class TodosControllerTests
 
     #endregion
 
+    #region PATCH /api/todos/{id}
+
+    [Fact]
+    public async Task Patch_CompleteOpenItem_ReturnsCompletedItemWithNewVersion()
+    {
+        var item = await AddItemAsync(isCompleted: false);
+
+        var dto = AssertOk(await CreateController().Patch(
+            item.Id, new PatchTodoItemRequest { IsCompleted = true }, CancellationToken.None));
+
+        Assert.True(dto.IsCompleted);
+        Assert.Equal(Now, dto.CompletedAtUtc);
+        Assert.Equal(item.Version + 1, dto.Version);
+        Assert.True((await _repository.GetByIdAsync(item.Id))!.IsCompleted);
+    }
+
+    [Fact]
+    public async Task Patch_ReopenCompletedItem_ClearsCompletionTime()
+    {
+        var item = await AddItemAsync(isCompleted: true);
+
+        var dto = AssertOk(await CreateController().Patch(
+            item.Id, new PatchTodoItemRequest { IsCompleted = false }, CancellationToken.None));
+
+        Assert.False(dto.IsCompleted);
+        Assert.Null(dto.CompletedAtUtc);
+        Assert.Null((await _repository.GetByIdAsync(item.Id))!.CompletedAtUtc);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Patch_ItemAlreadyInRequestedState_KeepsVersion(bool isCompleted)
+    {
+        var item = await AddItemAsync(isCompleted: isCompleted);
+
+        var dto = AssertOk(await CreateController().Patch(
+            item.Id, new PatchTodoItemRequest { IsCompleted = isCompleted }, CancellationToken.None));
+
+        Assert.Equal(item.Version, dto.Version);
+        Assert.Equal(item.CompletedAtUtc, dto.CompletedAtUtc);
+        Assert.Equal(item.Version, (await _repository.GetByIdAsync(item.Id))!.Version);
+    }
+
+    [Fact]
+    public async Task Patch_UnknownId_ReturnsNotFoundProblem()
+    {
+        var id = Guid.NewGuid();
+
+        var result = await CreateController().Patch(
+            id, new PatchTodoItemRequest { IsCompleted = true }, CancellationToken.None);
+
+        AssertNotFoundProblem(result.Result, id);
+    }
+
+    #endregion
+
     #region DELETE /api/todos/{id}
 
     [Fact]

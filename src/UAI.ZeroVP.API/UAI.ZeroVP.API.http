@@ -75,6 +75,22 @@ Content-Type: application/json
 }
 
 
+### Dokončení úkolu – {id} nahraďte identifikátorem z odpovědi na "Nový úkol"
+PATCH {{UAI.ZeroVP.API_HostAddress}}/api/todos/{id}
+Content-Type: application/json
+
+{
+  "isCompleted": true
+}
+
+### Znovu otevření úkolu – smaže completedAtUtc
+PATCH {{UAI.ZeroVP.API_HostAddress}}/api/todos/{id}
+Content-Type: application/json
+
+{
+  "isCompleted": false
+}
+
 ### Neexistující úkol – vrátí 404 s ProblemDetails
 GET {{UAI.ZeroVP.API_HostAddress}}/api/todos/00000000-0000-0000-0000-000000000000
 Accept: application/json

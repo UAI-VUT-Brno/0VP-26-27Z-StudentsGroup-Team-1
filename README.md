@@ -101,7 +101,8 @@ Podrobnosti v [docs/multiple-instances.md](docs/multiple-instances.md).
 | `POST` | `/api/todos` | Založení úkolu → `201 Created` + hlavička `Location` |
 | `POST` | `/api/todos/repeat` | Založení týdně se opakujícího úkolu → `201 Created` se všemi výskyty |
 | `PUT` | `/api/todos/{id}` | Úplná aktualizace úkolu včetně termínu; s polem `version` vrátí při souběžné změně `409 Conflict` |
-| `POST` | `/api/todos/{id}/complete` | Označení úkolu za dokončený |
+| `PATCH` | `/api/todos/{id}` | Částečná změna úkolu: `{"isCompleted": true}` ho dokončí, `false` znovu otevře |
+| `POST` | `/api/todos/{id}/complete` | Zastaralé – totéž co `PATCH` s `{"isCompleted": true}`; zůstává kvůli stávajícím klientům |
 | `DELETE` | `/api/todos/{id}` | Smazání úkolu → `204 No Content` |
 | `GET` | `/api/info` | Jméno instance, hostname, prostředí, doba běhu, počet úkolů v úložišti |
 | `GET` | `/health` | Kontrola zdraví včetně úložiště (`200 Healthy` / `503 Unhealthy`) – použije ji `HEALTHCHECK` v Dockerfile |

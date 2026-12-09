@@ -1,6 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc;
 using UAI.ZeroVP.API.Mapping;
+using UAI.ZeroVP.API.OpenApi;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.DTO;
@@ -194,10 +195,44 @@ public sealed class TodosController : ControllerBase
         return await SaveAsync(updated, cancellationToken);
     }
 
+    /// <summary>Změní stav dokončení úkolu.</summary>
+    /// <remarks>
+    /// Částečná změna: mění se jen pole z těla požadavku, zatím jen <c>isCompleted</c>.
+    /// <c>true</c> úkol dokončí, <c>false</c> ho znovu otevře a smaže <c>completedAtUtc</c>.
+    /// Když už úkol v požadovaném stavu je, nic se neuloží: <c>version</c> i <c>completedAtUtc</c>
+    /// zůstanou původní, takže opakovaný požadavek nezpůsobí ostatním klientům zbytečný konflikt verzí.
+    /// </remarks>
+    /// <param name="id">Identifikátor úkolu.</param>
+    /// <param name="cancellationToken">Token pro zrušení operace.</param>
+    /// <param name="request">Pole, která se mají změnit.</param>
+    /// <response code="200">Úkol po změně.</response>
+    /// <response code="400">Tělo požadavku není platný JSON nebo v něm chybí <c>isCompleted</c>.</response>
+    /// <response code="404">Úkol se zadaným identifikátorem neexistuje.</response>
+    /// <response code="409">Úkol mezi načtením a uložením změnil jiný požadavek; stačí to zkusit znovu.</response>
+    /// <response code="415">Tělo požadavku není ve formátu JSON (chybí hlavička <c>Content-Type: application/json</c>).</response>
+    [HttpPatch("{id:guid}")]
+    [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status415UnsupportedMediaType)]
+    public async Task<ActionResult<TodoItemDto>> Patch(
+        Guid id,
+        [FromBody] PatchTodoItemRequest request,
+        CancellationToken cancellationToken)
+    {
+        // [Required] zaručí, že hodnota přišla; bez ní by požadavek skončil 400 už před akcí.
+        var isCompleted = request.IsCompleted
+            ?? throw new ArgumentException("Pole isCompleted chybí.", nameof(request));
+
+        return await ChangeCompletionAsync(id, isCompleted, cancellationToken);
+    }
+
     /// <summary>Označí úkol za dokončený.</summary>
     /// <remarks>
-    /// U už dokončeného úkolu se nic neuloží: <c>version</c> i <c>completedAtUtc</c> zůstanou původní,
-    /// takže opakované dokončení nezpůsobí ostatním klientům zbytečný konflikt verzí.
+    /// Zastaralé: dělá totéž co <c>PATCH /api/todos/{id}</c> s tělem <c>{"isCompleted": true}</c>,
+    /// které má sloveso v metodě HTTP, ne v adrese, a umí úkol i znovu otevřít. Zůstává kvůli stávajícím klientům.
+    /// U už dokončeného úkolu se nic neuloží: <c>version</c> i <c>completedAtUtc</c> zůstanou původní.
     /// </remarks>
     /// <param name="id">Identifikátor úkolu.</param>
     /// <param name="cancellationToken">Token pro zrušení operace.</param>
@@ -205,26 +240,12 @@ public sealed class TodosController : ControllerBase
     /// <response code="404">Úkol se zadaným identifikátorem neexistuje.</response>
     /// <response code="409">Úkol mezi načtením a uložením změnil jiný požadavek; stačí to zkusit znovu.</response>
     [HttpPost("{id:guid}/complete")]
+    [DeprecatedOperation]
     [ProducesResponseType(typeof(TodoItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<TodoItemDto>> Complete(Guid id, CancellationToken cancellationToken)
-    {
-        var entity = await _repository.GetByIdAsync(id, cancellationToken);
-        if (entity is null)
-        {
-            return NotFoundTodo(id);
-        }
-
-        if (entity.IsCompleted)
-        {
-            return Ok(entity.ToDto());
-        }
-
-        var completed = entity.Complete(_timeProvider.GetUtcNow());
-
-        return await SaveAsync(completed, cancellationToken);
-    }
+    public Task<ActionResult<TodoItemDto>> Complete(Guid id, CancellationToken cancellationToken) =>
+        ChangeCompletionAsync(id, isCompleted: true, cancellationToken);
 
     /// <summary>Smaže úkol.</summary>
     /// <param name="id">Identifikátor úkolu.</param>
@@ -253,6 +274,32 @@ public sealed class TodosController : ControllerBase
     /// </summary>
     private static string? ForLog(string? value) =>
         value?.Replace("\r", " ", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Dokončí úkol, nebo ho znovu otevře. Když už v požadovaném stavu je, vrátí ho beze změny
+    /// a nic neuloží – verze se tak zvýší jen při skutečné změně.
+    /// </summary>
+    private async Task<ActionResult<TodoItemDto>> ChangeCompletionAsync(
+        Guid id,
+        bool isCompleted,
+        CancellationToken cancellationToken)
+    {
+        var entity = await _repository.GetByIdAsync(id, cancellationToken);
+        if (entity is null)
+        {
+            return NotFoundTodo(id);
+        }
+
+        if (entity.IsCompleted == isCompleted)
+        {
+            return Ok(entity.ToDto());
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        var changed = isCompleted ? entity.Complete(now) : entity.Reopen(now);
+
+        return await SaveAsync(changed, cancellationToken);
+    }
 
     /// <summary>
     /// Uloží změněný úkol. Úložiště porovná verzi a zápis atomicky: když úkol mezi načtením
