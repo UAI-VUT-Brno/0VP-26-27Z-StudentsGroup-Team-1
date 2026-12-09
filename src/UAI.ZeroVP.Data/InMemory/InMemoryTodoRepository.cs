@@ -7,9 +7,8 @@ namespace UAI.ZeroVP.Data.InMemory;
 /// <summary>
 /// Úložiště úkolů v operační paměti procesu.
 /// <para>
-/// POZOR – klíčový bod pro výuku Dockeru: data žijí jen uvnitř běžícího procesu.
-/// Zastavením kontejneru (nebo jen restartem aplikace) se nenávratně ztratí
-/// a každá replika kontejneru má vlastní, na ostatních nezávislou sadu dat.
+/// Data žijí jen v paměti běžícího procesu: restart aplikace nebo zastavení kontejneru
+/// je smaže a každá replika má vlastní, na ostatních nezávislou sadu dat.
 /// </para>
 /// <para>
 /// Webový server obsluhuje požadavky ve více vláknech současně. Všechny operace proto

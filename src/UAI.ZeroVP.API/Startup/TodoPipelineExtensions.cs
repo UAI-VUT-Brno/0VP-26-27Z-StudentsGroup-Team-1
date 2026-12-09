@@ -52,8 +52,9 @@ public static class TodoPipelineExtensions
             return next(context);
         });
 
-        // Bez přesměrování na HTTPS: v kontejneru se vystavuje pouze HTTP port
-        // a TLS řeší až reverzní proxy před ním.
+        // Bez přesměrování na HTTPS: kontejner vystavuje jen HTTP a docker-compose publikuje
+        // porty pouze na 127.0.0.1, takže API není dostupné z jiných počítačů. Ostrý provoz
+        // by před API potřeboval TLS (například reverzní proxy); ta ale není součástí projektu.
         app.UseExceptionHandler();
         app.UseStatusCodePages();
 

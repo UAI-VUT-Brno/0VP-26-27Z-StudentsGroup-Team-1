@@ -47,6 +47,6 @@ public interface ITodoRepository
     /// <summary>Smaže úkol. Vrací <c>false</c>, pokud záznam neexistuje.</summary>
     Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 
-    /// <summary>Počet úkolů v úložišti – využívá ho diagnostický endpoint.</summary>
+    /// <summary>Vrátí počet všech uložených úkolů bez ohledu na uživatele a stav dokončení.</summary>
     Task<int> CountAsync(CancellationToken cancellationToken = default);
 }
