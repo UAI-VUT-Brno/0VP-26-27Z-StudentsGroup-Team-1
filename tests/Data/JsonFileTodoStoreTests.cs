@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Time.Testing;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.JsonFile;
-using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Tests.Data;
 
@@ -70,7 +69,7 @@ public sealed class JsonFileTodoStoreTests : IDisposable
             UserId = "jan.novak",
             Title = "Napsat Dockerfile",
             Description = "Vícefázový build",
-            Priority = TodoPriority.High,
+            Priority = TodoItemPriority.High,
             IsCompleted = true,
             DueAtUtc = Now.AddDays(7),
             CreatedAtUtc = Now.AddDays(-1),
@@ -142,7 +141,7 @@ public sealed class JsonFileTodoStoreTests : IDisposable
     public void Save_WritesReadableJson()
     {
         var item = CreateItem();
-        item = item with { Priority = TodoPriority.High };
+        item = item with { Priority = TodoItemPriority.High };
 
         CreateStore().Save([item]);
         var json = File.ReadAllText(FilePath);

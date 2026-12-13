@@ -110,7 +110,7 @@ public sealed class HealthAndRateLimitingTests
 
         public Task<TodoItem?> UpdateAsync(TodoItem item, CancellationToken cancellationToken = default) => throw Failure();
 
-        public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken = default) => throw Failure();
+        public Task<bool> DeleteAsync(Guid id, int? expectedVersion = null, CancellationToken cancellationToken = default) => throw Failure();
 
         public Task<int> CountAsync(CancellationToken cancellationToken = default) => throw Failure();
 

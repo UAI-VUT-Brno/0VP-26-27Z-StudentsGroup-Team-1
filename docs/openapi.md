@@ -38,10 +38,11 @@ curl http://localhost:5258/openapi/v1.yaml -o openapi.yaml
 | `GET` | `/api/todos` | query `userId` (string, optional), `isCompleted` (boolean, optional), `skip` (integer ≥ 0, optional), `take` (integer 1–1000, optional); can be combined | `200` list of `TodoItemDto`, `400`, `429`, `500` |
 | `POST` | `/api/todos` | body `CreateTodoItemRequest` (optional `dueAtUtc`) | `201` `TodoItemDto` + `Location` header, `400`, `415`, `429`, `500` |
 | `POST` | `/api/todos/repeat` | body `CreateRepeatingTodoItemRequest` | `201` list of `TodoItemDto` + `Location` header of the first occurrence, `400`, `415`, `429`, `500` |
-| `GET` | `/api/todos/{id}` | path `id` (uuid) | `200` `TodoItemDto`, `404`, `429`, `500` |
-| `PUT` | `/api/todos/{id}` | path `id` (uuid), body `UpdateTodoItemRequest` (optional `dueAtUtc`, `version`) | `200` `TodoItemDto`, `400`, `404`, `409`, `415`, `429`, `500` |
-| `DELETE` | `/api/todos/{id}` | path `id` (uuid) | `204` no body, `404`, `429`, `500` |
-| `POST` | `/api/todos/{id}/complete` | path `id` (uuid) | `200` `TodoItemDto`, `404`, `409`, `429`, `500` |
+| `GET` | `/api/todos/{id}` | path `id` (uuid) | `200` `TodoItemDto` + `ETag` header, `404`, `429`, `500` |
+| `PUT` | `/api/todos/{id}` | path `id` (uuid), header `If-Match` (optional), body `UpdateTodoItemRequest` (optional `dueAtUtc`, `version`) | `200` `TodoItemDto` + `ETag` header, `400`, `404`, `409`, `412`, `415`, `429`, `500` |
+| `PATCH` | `/api/todos/{id}` | path `id` (uuid), header `If-Match` (optional), body `PatchTodoItemRequest` (`isCompleted`) | `200` `TodoItemDto` + `ETag` header, `400`, `404`, `409`, `412`, `415`, `429`, `500` |
+| `DELETE` | `/api/todos/{id}` | path `id` (uuid), header `If-Match` (optional) | `204` no body, `404`, `412`, `429`, `500` |
+| `POST` | `/api/todos/{id}/complete` | path `id` (uuid); deprecated, use `PATCH` | `200` `TodoItemDto`, `404`, `409`, `429`, `500` |
 | `GET` | `/api/info` | – | `200` `InstanceInfoDto`, `429`, `500` |
 | `GET` | `/health` | – | `200` / `503` plain text `Healthy`, `Degraded` or `Unhealthy` |
 
@@ -65,12 +66,14 @@ It reads the controllers through ApiExplorer:
 | `[DefaultValue]` and XML `<example>` on DTO properties | `default` and `examples` (Swagger UI pre-fills the form with them) |
 | `<summary>` of DTO properties | property descriptions; notes for developers are in `<remarks>`, which the generator ignores |
 
-What the generator cannot read from the code is added by three transformers in `src/UAI.ZeroVP.API/OpenApi/`:
+What the generator cannot read from the code is added by five transformers in `src/UAI.ZeroVP.API/OpenApi/`:
 
 | Transformer | What it does |
 |---|---|
 | `HealthCheckDocumentTransformer` | Adds `GET /health`. `MapHealthChecks` does not describe its endpoint for ApiExplorer, so it would be missing. |
 | `ResponsesOperationTransformer` | Removes the empty `application/json` that `[Produces]` adds to responses without a body (`204`) or with another content type (`500`), adds the `Location` header to `201` and the `X-Instance-Id` header to every response, and sorts responses by status code. |
+| `DeprecatedOperationTransformer` | Sets `deprecated: true` on operations whose action has `[DeprecatedOperation]` (`POST /api/todos/{id}/complete`). `[Obsolete]` is not used, because it would add compiler warnings to the tests that call the action directly. |
+| `ConditionalRequestsOperationTransformer` | Adds the `ETag` header to the `200`/`201` responses of actions with `[ReturnsETag]` and the optional `If-Match` header parameter to actions with `[AcceptsIfMatch]`. The controller reads and sets these headers itself, so the generator cannot see them. |
 | `AssumeUtcDateTimeSchemaTransformer` | Sets `type: string` on `firstDueAtUtc`. The property has a custom JSON converter (a value without an offset is read as UTC), and the generator leaves out the type of such properties. |
 
 ## Pitfalls for maintainers

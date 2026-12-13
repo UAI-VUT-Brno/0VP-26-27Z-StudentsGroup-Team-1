@@ -1,6 +1,5 @@
 ﻿using System.Diagnostics;
 using System.Net;
-using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -9,20 +8,26 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
-using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Tests.API;
 
-public sealed class McpServerIntegrationTests
+/// <summary>
+/// Server MCP přes skutečné HTTP. Třída měří i dobu odezvy, proto neběží souběžně s ostatními testy.
+/// </summary>
+[Collection(TimingSensitiveCollection.Name)]
+public sealed class McpServerIntegrationTests : IClassFixture<McpServerIntegrationTests.McpServerFixture>
 {
     private const int TaskCount = 500;
     private const int ResponseTimeBudgetMs = 500;
 
+    private readonly McpServerFixture _mcp;
+
+    public McpServerIntegrationTests(McpServerFixture mcp) => _mcp = mcp;
+
     [Fact]
     public async Task ListTools_McpEnabled_ReturnsTwoReadOnlyTools()
     {
-        await using var mcp = await McpTestServer.StartAsync();
-        var client = mcp.Client;
+        var client = _mcp.Client;
 
         var tools = await client.ListToolsAsync();
         Assert.Equal(new[] { "get_todo", "list_todos" }, tools.Select(tool => tool.Name).Order());
@@ -36,8 +41,7 @@ public sealed class McpServerIntegrationTests
     [Fact]
     public async Task ListTools_ListTodosSchema_HasOnlyOptionalFilters()
     {
-        await using var mcp = await McpTestServer.StartAsync();
-        var client = mcp.Client;
+        var client = _mcp.Client;
         var tools = await client.ListToolsAsync();
 
         var listSchema = tools.Single(tool => tool.Name == "list_todos").ProtocolTool.InputSchema;
@@ -48,8 +52,7 @@ public sealed class McpServerIntegrationTests
     [Fact]
     public async Task ListTools_GetTodoSchema_RequiresOnlyId()
     {
-        await using var mcp = await McpTestServer.StartAsync();
-        var client = mcp.Client;
+        var client = _mcp.Client;
         var tools = await client.ListToolsAsync();
 
         var getSchema = tools.Single(tool => tool.Name == "get_todo").ProtocolTool.InputSchema;
@@ -60,9 +63,8 @@ public sealed class McpServerIntegrationTests
     [Fact]
     public async Task CallListTodos_AnyFilterCombination_MatchesRestApi()
     {
-        await using var mcp = await McpTestServer.StartAsync();
-        var client = mcp.Client;
-        var http = mcp.Http;
+        var client = _mcp.Client;
+        var http = _mcp.Http;
 
         await AssertListMatchesRestAsync(client, http, "", new Dictionary<string, object?>());
         await AssertListMatchesRestAsync(client, http, "?isCompleted=false",
@@ -76,10 +78,9 @@ public sealed class McpServerIntegrationTests
     [Fact]
     public async Task CallGetTodo_ExistingId_MatchesRestApi()
     {
-        await using var mcp = await McpTestServer.StartAsync();
-        var client = mcp.Client;
-        var http = mcp.Http;
-        var seeded = mcp.Seeded;
+        var client = _mcp.Client;
+        var http = _mcp.Http;
+        var seeded = _mcp.Seeded;
 
         var id = seeded[0].Id;
         var result = await client.CallToolAsync("get_todo", new Dictionary<string, object?> { ["id"] = id.ToString() });
@@ -90,8 +91,7 @@ public sealed class McpServerIntegrationTests
     [Fact]
     public async Task CallGetTodo_UnknownOrInvalidId_ReturnsError()
     {
-        await using var mcp = await McpTestServer.StartAsync();
-        var client = mcp.Client;
+        var client = _mcp.Client;
 
         await AssertLookupErrorAsync(client, Guid.Empty.ToString(), "No ToDo item");
         await AssertLookupErrorAsync(client, "invalid-guid", "valid GUID");
@@ -100,8 +100,7 @@ public sealed class McpServerIntegrationTests
     [Fact]
     public async Task OpenApiDocument_McpEnabled_DoesNotListMcpEndpoint()
     {
-        await using var mcp = await McpTestServer.StartAsync();
-        var http = mcp.Http;
+        var http = _mcp.Http;
 
         var openApi = await ReadRestJsonAsync(http, "/openapi/v1.json");
         Assert.False(openApi.GetProperty("paths").TryGetProperty("/mcp", out _));
@@ -157,7 +156,10 @@ public sealed class McpServerIntegrationTests
                 builder.UseSetting("Mcp:Enabled", enabled);
             }
         });
-        server.UseKestrel(0);
+        // Volný port se zadává přes Listen. UseKestrel(0) se po WithWebHostBuilder neuplatní (port
+        // nastavuje jen původní továrna), takže by server poslouchal na výchozím portu 5000
+        // a druhý současně spuštěný server by selhal.
+        server.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
         return server;
     }
 
@@ -172,7 +174,7 @@ public sealed class McpServerIntegrationTests
         using var scope = services.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<ITodoRepository>();
         var start = new DateTimeOffset(2026, 1, 1, 8, 0, 0, TimeSpan.Zero);
-        var priorities = Enum.GetValues<TodoPriority>();
+        var priorities = Enum.GetValues<TodoItemPriority>();
 
         return await repository.AddRangeAsync(Enumerable.Range(0, TaskCount).Select(i => new TodoItem
         {
@@ -225,102 +227,67 @@ public sealed class McpServerIntegrationTests
     }
 
     /// <summary>
-    /// Běžící API s povoleným MCP, naplněné testovacími úkoly, a k němu připojený klient MCP.
-    /// Každý test si spustí vlastní, takže se testy navzájem neovlivňují a každý ověřuje jen jedno chování.
+    /// Jeden běžící server s povoleným MCP, naplněný testovacími úkoly, a k němu připojený klient MCP.
+    /// Sdílí ho testy, které úkoly jen čtou: žádný z nich data nemění, takže se navzájem neovlivní.
+    /// Jeden server místo samostatného pro každý test zároveň ubírá zátěž ostatním testům.
     /// </summary>
-    private sealed class McpTestServer : IAsyncDisposable
+    public sealed class McpServerFixture : IAsyncLifetime
     {
-        private readonly ApiTestFactory _settings;
-        private readonly WebApplicationFactory<Program> _server;
-        private readonly HttpClientTransport _transport;
-
-        private McpTestServer(
-            ApiTestFactory settings,
-            WebApplicationFactory<Program> server,
-            HttpClient http,
-            HttpClientTransport transport,
-            McpClient client,
-            IReadOnlyList<TodoItem> seeded)
-        {
-            _settings = settings;
-            _server = server;
-            Http = http;
-            _transport = transport;
-            Client = client;
-            Seeded = seeded;
-        }
+        private ApiTestFactory? _settings;
+        private WebApplicationFactory<Program>? _server;
+        private HttpClient? _http;
+        private HttpClientTransport? _transport;
+        private McpClient? _client;
+        private IReadOnlyList<TodoItem>? _seeded;
 
         /// <summary>Klient pro REST API stejného serveru – podle něj se ověřují výsledky nástrojů.</summary>
-        public HttpClient Http { get; }
+        public HttpClient Http => _http ?? throw NotStarted();
 
         /// <summary>Klient MCP připojený přes HTTP na <c>/mcp</c>.</summary>
-        public McpClient Client { get; }
+        public McpClient Client => _client ?? throw NotStarted();
 
-        /// <summary>Úkoly vložené do úložiště před testem.</summary>
-        public IReadOnlyList<TodoItem> Seeded { get; }
+        /// <summary>Úkoly vložené do úložiště při spuštění serveru.</summary>
+        public IReadOnlyList<TodoItem> Seeded => _seeded ?? throw NotStarted();
 
         /// <summary>Spustí server v prostředí Development (MCP je tam zapnuté), naplní ho a připojí klienta MCP.</summary>
-        public static async Task<McpTestServer> StartAsync()
+        public async Task InitializeAsync()
         {
-            var settings = new ApiTestFactory();
-            WebApplicationFactory<Program>? server = null;
-            HttpClient? http = null;
-            HttpClientTransport? transport = null;
-
-            try
-            {
-                server = CreateServer(settings, "Development");
-                http = server.CreateClient();
-                var seeded = await SeedTodosAsync(server.Services);
-                transport = CreateTransport(http);
-                var client = await McpClient.CreateAsync(transport,
-                    new McpClientOptions { ProtocolVersion = "2025-11-25" });
-
-                return new McpTestServer(settings, server, http, transport, client, seeded);
-            }
-            catch
-            {
-                // Stejně jako using: co se do chyby stihlo vytvořit, se uvolní v opačném pořadí.
-                await DisposeInOrderAsync(transport, http, server, settings);
-                throw;
-            }
+            _settings = new ApiTestFactory();
+            _server = CreateServer(_settings, "Development");
+            _http = _server.CreateClient();
+            _seeded = await SeedTodosAsync(_server.Services);
+            _transport = CreateTransport(_http);
+            _client = await McpClient.CreateAsync(_transport,
+                new McpClientOptions { ProtocolVersion = "2025-11-25" });
         }
-
-        /// <summary>Uvolní vše v opačném pořadí, než se to vytvořilo – nejdřív klienta, nakonec server.</summary>
-        public ValueTask DisposeAsync() => DisposeInOrderAsync(Client, _transport, Http, _server, _settings);
 
         /// <summary>
-        /// Uvolní prostředky v zadaném pořadí stejně jako vnořené <c>using</c>: chyba při uvolnění jednoho
-        /// nezabrání uvolnění dalších a nakonec se vyhodí poslední z nich. Hodnota <c>null</c>
-        /// (prostředek, který se před chybou nestihl vytvořit) se přeskočí.
+        /// Uvolní vše v opačném pořadí, než to vzniklo – nejdřív klienta, nakonec server.
+        /// Přeskočí to, co se při chybě ve spuštění nestihlo vytvořit.
         /// </summary>
-        private static async ValueTask DisposeInOrderAsync(params object?[] resources)
+        public async Task DisposeAsync()
         {
-            Exception? lastError = null;
-
-            foreach (var resource in resources)
+            if (_client is not null)
             {
-                try
-                {
-                    if (resource is IAsyncDisposable asyncDisposable)
-                    {
-                        await asyncDisposable.DisposeAsync();
-                    }
-                    else if (resource is IDisposable disposable)
-                    {
-                        disposable.Dispose();
-                    }
-                }
-                catch (Exception error)
-                {
-                    lastError = error;
-                }
+                await _client.DisposeAsync();
             }
 
-            if (lastError is not null)
+            if (_transport is not null)
             {
-                ExceptionDispatchInfo.Throw(lastError);
+                await _transport.DisposeAsync();
             }
+
+            _http?.Dispose();
+
+            if (_server is not null)
+            {
+                await _server.DisposeAsync();
+            }
+
+            _settings?.Dispose();
         }
+
+        private static InvalidOperationException NotStarted() =>
+            new("Server MCP ještě neběží – xUnit volá InitializeAsync před prvním testem.");
     }
 }

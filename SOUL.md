@@ -49,11 +49,14 @@ Follow the repository's `.editorconfig` and existing C# style rules.
 
 Preserve the dependency direction of the application:
 
-    API -> Data -> DTO
+    API -> Data
+    API -> DTO
+
+Data and DTO do not reference each other.
 
 Each project has a distinct responsibility:
 
-- DTO defines public request and response contracts, shared enums and
+- DTO defines public request and response contracts, their enums and
   validation rules.
 - Data contains entities, repository abstractions, repository implementations
   and persistence logic.

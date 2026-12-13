@@ -3,7 +3,7 @@
 UAI.ZeroVP is a .NET 10 ToDo REST API in three projects. Dependencies point one way only:
 
 ```text
-UAI.ZeroVP.DTO  ◄──  UAI.ZeroVP.Data  ◄──  UAI.ZeroVP.API
+UAI.ZeroVP.DTO  ◄──  UAI.ZeroVP.API  ──►  UAI.ZeroVP.Data
 ```
 
 ## Scope of a change
@@ -16,25 +16,28 @@ UAI.ZeroVP.DTO  ◄──  UAI.ZeroVP.Data  ◄──  UAI.ZeroVP.API
 
 | Project | Put here | Never put here |
 |---|---|---|
-| **DTO** `src/UAI.ZeroVP.DTO` | Request and response contracts as `sealed record`, shared enums (`TodoPriority`), DataAnnotations validation, JSON converters for contract types | references to Data or API, entities, business logic |
-| **Data** `src/UAI.ZeroVP.Data` | Entity `TodoItem`, `ITodoRepository`, its implementations, options classes, DI registration (`DataServiceCollectionExtensions`) | ASP.NET Core types, HTTP status codes, DTO mapping |
-| **API** `src/UAI.ZeroVP.API` | Controllers, mapping entity ↔ DTO (`Mapping/TodoMapper.cs`), ProblemDetails responses, MCP tools (`Mcp/`), OpenAPI transformers, `Program.cs` configuration | storage logic, direct file access |
+| **DTO** `src/UAI.ZeroVP.DTO` | Request and response contracts as `sealed record`, contract enums (`TodoPriority`), DataAnnotations validation, JSON converters for contract types | references to Data or API, entities, business logic |
+| **Data** `src/UAI.ZeroVP.Data` | Entity `TodoItem` and its enums (`TodoItemPriority`), `ITodoRepository`, its implementations and the shared `TodoCollection`, sample data (`TodoSampleData`), options classes, DI registration (`DataServiceCollectionExtensions`) | references to DTO, ASP.NET Core types, HTTP status codes, DTO mapping |
+| **API** `src/UAI.ZeroVP.API` | Controllers, mapping entity ↔ DTO (`Mapping/TodoMapper.cs`), ProblemDetails responses, MCP tools (`Mcp/`), OpenAPI transformers, configuration in `Program.cs` and the `Startup/` extension methods (`TodoServiceExtensions` for services, `TodoPipelineExtensions` for middleware and endpoints) | storage logic, direct file access |
 
-- Data may reference DTO only for shared enums such as `TodoPriority`.
+- Data never references DTO. When the entity needs a value the contract also has, such as the priority, Data gets its own type and `TodoMapper` converts between the two with an explicit `switch`, never a cast.
 - Controllers and MCP tools depend on `ITodoRepository` only, never on a concrete repository.
 - Mapping is done with extension methods in `TodoMapper` (`ToDto`, `ToEntity`, `ApplyTo`). Do not map inside controllers.
 - Internal entity fields (for example `UpdatedAtUtc`) never appear in a DTO.
 
 ## Repository changes
 
-`ITodoRepository` has **two** implementations, and both must change together:
+`ITodoRepository` has **two** implementations, and both must change together. The logic itself is in one place:
 
-1. `InMemory/InMemoryTodoRepository.cs` contains the real logic (filtering, sorting, all-or-nothing batches).
-2. `JsonFile/JsonFileTodoRepository.cs` wraps each operation in `ExecuteAsync(..., isWrite, ...)`. That method takes the file lock, loads the file into a fresh `InMemoryTodoRepository`, runs the operation and saves the file if `isWrite` is `true`.
+1. `InMemory/TodoCollection.cs` contains the real logic (filtering, sorting, all-or-nothing batches, version checks) without locking or I/O.
+2. `InMemory/InMemoryTodoRepository.cs` keeps one `TodoCollection` and calls it under its lock.
+3. `JsonFile/JsonFileTodoRepository.cs` wraps each operation in `ExecuteAsync(tasks => ..., isWrite, ...)`. That method takes the file lock, loads the file into a fresh `TodoCollection`, runs the operation and saves the file if `isWrite` is `true`.
+
+Repositories never add sample data themselves. They get starting items: `AddInMemoryTodoData` and `JsonFileTodoRepository` (for a missing or corrupted file) pass `TodoSampleData.Create(now)` when `Todo:SeedSampleData` is `true`.
 
 When you add or change a repository method:
 
-- add it to the interface, implement the logic in `InMemoryTodoRepository`, and delegate to it in `JsonFileTodoRepository` with the correct `isWrite` flag;
+- add it to the interface, implement the logic in `TodoCollection`, and call it from `InMemoryTodoRepository` and from `JsonFileTodoRepository` with the correct `isWrite` flag;
 - keep every read-modify-write step inside **one** `ExecuteAsync` call, so that several API instances sharing the file stay consistent (see `docs/persistence.md` and `docs/multiple-instances.md`);
 - give new parameters default values and put them after the existing ones, so existing callers still compile;
 - update every caller in the **same commit** (see `repository.md`).
@@ -54,7 +57,7 @@ When you add or change a repository method:
 
 ## Configuration
 
-- New settings go in a configuration section, read in `Program.cs` with a default value. Example: `builder.Configuration.GetValue("Section:Key", default)`.
+- New settings go in a configuration section, read with a default value in the matching `Startup/` extension method: service settings in `TodoServiceExtensions` (`builder.Configuration.GetValue("Section:Key", default)`), middleware and endpoint settings in `TodoPipelineExtensions` (`app.Configuration.GetValue("Section:Key", default)`).
 - Every new setting must also work as an environment variable with a double underscore (`Section__Key`), which is how Docker passes it.
 - Document every new setting in `README.md` or the relevant file in `docs/`.
 
