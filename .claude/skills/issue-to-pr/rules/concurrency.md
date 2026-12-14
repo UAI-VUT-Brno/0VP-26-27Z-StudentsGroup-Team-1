@@ -19,7 +19,7 @@
 `TodoConcurrencyException`; the API translates it to `409`. A missing task returns
 null and maps to `404`. Keep this translation in API.
 
-`JsonFileTodoRepository` holds the file lock over the entire read-modify-write operation.
+`InMemoryTodoRepository` holds the file lock (`JsonFileTodoRepository.LockFileAsync`) over the entire reload-modify-save operation.
 Never split repository comparison and saving across lock scopes. Controllers and
 read-only MCP tools depend on `ITodoRepository`; preserve singleton registration.
 

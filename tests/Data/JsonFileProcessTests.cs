@@ -45,19 +45,21 @@ public sealed class JsonFileProcessTests : IDisposable
     public async Task SeparateProcess_ExitReleasesFileLock()
     {
         var child = await StartAsync();
+        // Repozitář načte soubor už v konstruktoru, proto vzniká dřív, než druhý proces zamkne soubor.
+        var repository = CreateRepository();
         Assert.Equal("locked", await CommandAsync(child, "lock"));
-        var pending = CreateRepository().CountAsync();
+        var pending = repository.CountAsync();
         Assert.False(pending.IsCompleted);
         child.Kill(entireProcessTree: true);
         await child.WaitForExitAsync().WaitAsync(Timeout);
         Assert.Equal(0, await pending.WaitAsync(Timeout));
     }
 
-    private JsonFileTodoRepository CreateRepository()
+    private InMemoryTodoRepository CreateRepository()
     {
         var options = new JsonFileTodoOptions { FilePath = FilePath };
-        return new JsonFileTodoRepository(new JsonFileTodoStore(options, NullLogger<JsonFileTodoStore>.Instance),
-            options, new InMemoryTodoOptions { SeedSampleData = false });
+        return new InMemoryTodoRepository(
+            new JsonFileTodoRepository(options, NullLogger<JsonFileTodoRepository>.Instance), initialItems: []);
     }
 
     private async Task<Process> StartAsync()

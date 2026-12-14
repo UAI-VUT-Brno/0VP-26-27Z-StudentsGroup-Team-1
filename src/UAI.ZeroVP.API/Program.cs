@@ -5,6 +5,7 @@ using UAI.ZeroVP.API.Instance;
 using UAI.ZeroVP.API.Mcp;
 using UAI.ZeroVP.API.RateLimiting;
 using UAI.ZeroVP.API.Startup;
+using UAI.ZeroVP.Data.Abstractions;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -55,6 +56,11 @@ if (rateLimiting.Enabled)
 builder.Services.AddTodoOpenApi();
 
 var app = builder.Build();
+
+// Start of the task repository: create it now, so it loads the tasks from the file when the app
+// starts, not when the first request comes. When the app stops, the DI container disposes it,
+// and Dispose saves the tasks one last time.
+app.Services.GetRequiredService<ITodoRepository>();
 
 app.Lifetime.ApplicationStarted.Register(() =>
     app.Logger.LogInformation(

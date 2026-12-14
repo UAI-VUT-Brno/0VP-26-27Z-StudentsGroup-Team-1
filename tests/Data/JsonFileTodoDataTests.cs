@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Testing;
 using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.DependencyInjection;
 using UAI.ZeroVP.Data.Entities;
+using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.JsonFile;
 
 namespace UAI.ZeroVP.Tests.Data;
@@ -46,7 +47,7 @@ public sealed class JsonFileTodoDataTests : IDisposable
 
     #region Registrace
     [Fact]
-    public void AddJsonFileTodoData_RegistersSharedFileRepositoryAsSingleton()
+    public void AddJsonFileTodoData_RegistersInMemoryRepositoryOverTheFileAsSingleton()
     {
         using var provider = new ServiceCollection()
             .AddJsonFileTodoData(storage => storage.FilePath = FilePath)
@@ -56,7 +57,7 @@ public sealed class JsonFileTodoDataTests : IDisposable
         using var secondScope = provider.CreateScope();
         var repository = firstScope.ServiceProvider.GetRequiredService<ITodoRepository>();
 
-        Assert.IsType<JsonFileTodoRepository>(repository);
+        Assert.IsType<InMemoryTodoRepository>(repository);
         Assert.Same(repository, secondScope.ServiceProvider.GetRequiredService<ITodoRepository>());
     }
 
@@ -73,7 +74,7 @@ public sealed class JsonFileTodoDataTests : IDisposable
     public async Task AddJsonFileTodoData_ExistingFile_LoadsItWithoutSampleData()
     {
         var item = CreateItem("Ze souboru");
-        new JsonFileTodoStore(new JsonFileTodoOptions { FilePath = FilePath }, new FakeLogger<JsonFileTodoStore>())
+        new JsonFileTodoRepository(new JsonFileTodoOptions { FilePath = FilePath }, new FakeLogger<JsonFileTodoRepository>())
             .Save([item]);
 
         using var provider = new ServiceCollection()
@@ -107,8 +108,8 @@ public sealed class JsonFileTodoDataTests : IDisposable
         await host.StartAsync();
         await host.Services.GetRequiredService<ITodoRepository>().AddAsync(item);
 
-        var saved = new JsonFileTodoStore(new JsonFileTodoOptions { FilePath = FilePath }, new FakeLogger<JsonFileTodoStore>())
-            .Load();
+        var saved = new JsonFileTodoRepository(new JsonFileTodoOptions { FilePath = FilePath }, new FakeLogger<JsonFileTodoRepository>())
+            .GetStoredItems();
         await host.StopAsync();
 
         Assert.Equal(item.Id, Assert.Single(saved!).Id);

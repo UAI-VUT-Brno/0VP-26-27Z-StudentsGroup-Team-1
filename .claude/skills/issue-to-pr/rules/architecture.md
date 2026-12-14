@@ -17,7 +17,7 @@ UAI.ZeroVP.DTO  ◄──  UAI.ZeroVP.API  ──►  UAI.ZeroVP.Data
 | Project | Put here | Never put here |
 |---|---|---|
 | **DTO** `src/UAI.ZeroVP.DTO` | Request and response contracts as `sealed record`, contract enums (`TodoPriority`), DataAnnotations validation, JSON converters for contract types | references to Data or API, entities, business logic |
-| **Data** `src/UAI.ZeroVP.Data` | Entity `TodoItem` and its enums (`TodoItemPriority`), `ITodoRepository`, its implementations and the shared `TodoCollection`, sample data (`TodoSampleData`), options classes, DI registration (`DataServiceCollectionExtensions`) | references to DTO, ASP.NET Core types, HTTP status codes, DTO mapping |
+| **Data** `src/UAI.ZeroVP.Data` | Entity `TodoItem` and its enums (`TodoItemPriority`), `ITodoRepository` and its implementation `InMemoryTodoRepository`, the file class `JsonFileTodoRepository`, sample data (`TodoSampleData`), options classes, DI registration (`DataServiceCollectionExtensions`) | references to DTO, ASP.NET Core types, HTTP status codes, DTO mapping |
 | **API** `src/UAI.ZeroVP.API` | Controllers, mapping entity ↔ DTO (`Mapping/TodoMapper.cs`), ProblemDetails responses, MCP tools (`Mcp/`), OpenAPI transformers, configuration in `Program.cs` and the `Startup/` extension methods (`TodoServiceExtensions` for services, `TodoPipelineExtensions` for middleware and endpoints) | storage logic, direct file access |
 
 - Data never references DTO. When the entity needs a value the contract also has, such as the priority, Data gets its own type and `TodoMapper` converts between the two with an explicit `switch`, never a cast.
@@ -27,18 +27,19 @@ UAI.ZeroVP.DTO  ◄──  UAI.ZeroVP.API  ──►  UAI.ZeroVP.Data
 
 ## Repository changes
 
-`ITodoRepository` has **two** implementations, and both must change together. The logic itself is in one place:
+`ITodoRepository` has **one** implementation, `InMemory/InMemoryTodoRepository.cs`. Two classes, one job each:
 
-1. `InMemory/TodoCollection.cs` contains the real logic (filtering, sorting, all-or-nothing batches, version checks) without locking or I/O.
-2. `InMemory/InMemoryTodoRepository.cs` keeps one `TodoCollection` and calls it under its lock.
-3. `JsonFile/JsonFileTodoRepository.cs` wraps each operation in `ExecuteAsync(tasks => ..., isWrite, ...)`. That method takes the file lock, loads the file into a fresh `TodoCollection`, runs the operation and saves the file if `isWrite` is `true`.
+1. `InMemory/InMemoryTodoRepository.cs` keeps the tasks in a dictionary and contains all the logic (filtering, sorting, all-or-nothing batches, version checks). Its constructor loads the file, every operation does `using (await LockAsync(...))` → `ReloadFromFile()` → work in memory → `SaveToFile()` if something changed, and `Dispose()` saves one last time when the app stops.
+2. `JsonFile/JsonFileTodoRepository.cs` only works with the file: `GetStoredItems()`, `Save(items)`, `LockFile()` / `LockFileAsync()`. It keeps no tasks and does not implement `ITodoRepository`.
 
-Repositories never add sample data themselves. They get starting items: `AddInMemoryTodoData` and `JsonFileTodoRepository` (for a missing or corrupted file) pass `TodoSampleData.Create(now)` when `Todo:SeedSampleData` is `true`.
+Without a file path, `InMemoryTodoRepository` is created without a `JsonFileTodoRepository` and its file steps do nothing.
+
+Repositories never add sample data themselves. They get initial items: `AddInMemoryTodoData` and `AddJsonFileTodoData` pass `TodoSampleData.Create(now)` when `Todo:SeedSampleData` is `true`; with a file, they are used only when the file does not exist yet or is broken.
 
 When you add or change a repository method:
 
-- add it to the interface, implement the logic in `TodoCollection`, and call it from `InMemoryTodoRepository` and from `JsonFileTodoRepository` with the correct `isWrite` flag;
-- keep every read-modify-write step inside **one** `ExecuteAsync` call, so that several API instances sharing the file stay consistent (see `docs/persistence.md` and `docs/multiple-instances.md`);
+- add it to the interface and implement it in `InMemoryTodoRepository` in the same shape as the existing methods;
+- keep every read-modify-write step inside **one** `LockAsync` block that starts with `ReloadFromFile()` and ends with `SaveToFile()` for a change, so that several API instances sharing the file stay consistent (see `docs/persistence.md` and `docs/multiple-instances.md`);
 - give new parameters default values and put them after the existing ones, so existing callers still compile;
 - update every caller in the **same commit** (see `repository.md`).
 
