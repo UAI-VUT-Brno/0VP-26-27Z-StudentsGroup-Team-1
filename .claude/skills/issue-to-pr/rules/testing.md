@@ -12,7 +12,7 @@
 | Folder | What | How |
 |---|---|---|
 | `tests/DTO/` | DataAnnotations validation, JSON converters | `ValidationHelper` |
-| `tests/Data/` | `InMemoryTodoRepository`, `JsonFileTodoRepository`, `JsonFileTodoStore`, DI registration | direct calls. For the JSON file, use a temporary directory and delete it afterwards |
+| `tests/Data/` | `InMemoryTodoRepository` (alone and over a shared file in `SharedJsonFileTests`), `JsonFileTodoRepository`, DI registration | direct calls. For the JSON file, use a temporary directory and delete it afterwards |
 | `tests/API/` unit | controllers called directly | `new TodosController(repository, FakeTimeProvider, NullLogger<T>.Instance)` over a real `InMemoryTodoRepository` with `SeedSampleData = false` |
 | `tests/API/` integration | real HTTP | `IClassFixture<ApiTestFactory>` (in memory) or `PersistentApiTestFactory` (JSON file) |
 | `tests/OpenApi/` | the generated OpenAPI document | `OpenApiTestFactory` |

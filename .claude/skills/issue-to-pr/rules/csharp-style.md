@@ -25,9 +25,9 @@ Do not apply broad analyzer fixes or reformat unrelated files.
 
 | What | Language |
 |---|---|
-| Code comments and XML docs (`/// <summary>`) | Czech |
+| Code comments and XML docs (`/// <summary>`) | Czech; English in the storage classes in `src/UAI.ZeroVP.Data/InMemory/`, `JsonFile/` and `DependencyInjection/` |
 | Validation messages (`ErrorMessage = "..."`) and ProblemDetails `title` / `detail` | Czech |
-| Log message templates | the language of the surrounding file (controllers: Czech, `JsonFileTodoStore` and `Program.cs`: English) |
+| Log message templates | the language of the surrounding file (controllers: Czech, `JsonFileTodoRepository` and `Program.cs`: English) |
 | MCP tool and parameter descriptions (`[Description]`) | English |
 | Identifiers | English |
 | Documentation in `docs/` and `README.md` | English |

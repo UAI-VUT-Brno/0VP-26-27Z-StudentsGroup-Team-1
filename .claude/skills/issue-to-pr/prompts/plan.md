@@ -21,7 +21,7 @@ Work in this order. Do not write the plan until steps 1–4 are done.
 ## Self-check before you return
 
 - [ ] Every acceptance criterion has at least one test in *Tests* (`→ AC n`).
-- [ ] Every changed repository method appears in **both** `InMemoryTodoRepository` and `JsonFileTodoRepository`.
+- [ ] Every changed repository method reloads the file and, for a change, saves it inside one `LockAsync` block in `InMemoryTodoRepository`.
 - [ ] Every caller of a changed signature is listed in the same layer section as the change, so that each commit builds.
 - [ ] No file outside `src/`, `tests/`, `docs/` and `README.md` is listed.
 - [ ] *Documentation* follows the table in `repository.md`.

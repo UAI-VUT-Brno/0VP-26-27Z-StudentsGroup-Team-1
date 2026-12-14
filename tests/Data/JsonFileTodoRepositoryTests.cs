@@ -1,25 +1,21 @@
-﻿using Microsoft.Extensions.Logging.Testing;
-using UAI.ZeroVP.Data.Abstractions;
+﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Time.Testing;
 using UAI.ZeroVP.Data.Entities;
-using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.JsonFile;
 
 namespace UAI.ZeroVP.Tests.Data;
 
 /// <summary>
-/// Úložiště nad sdíleným souborem JSON. Dvě instance API se tu simulují dvěma repozitáři
-/// nad stejným souborem – každý má vlastní zámek v procesu, takže se hlídají jen zámkem souboru,
-/// stejně jako dva samostatné procesy.
-/// <para>
-/// Souběžné zápisy čekají na zámek souboru s časovým limitem. Zámek nemá frontu, takže čekající
-/// instance často počká, až druhá zpracuje všechny své zápisy, a doba čekání roste se zátěží
-/// počítače. Souběžně s ostatními testy se tak mohla dostat přes limit; proto třída běží samostatně.
-/// </para>
+/// Soubor JSON s úkoly: uložení a zpětné načtení, chybějící soubor, poškozený soubor.
+/// Každý test pracuje ve vlastní dočasné složce, kterou na konci smaže.
 /// </summary>
-[Collection(TimingSensitiveCollection.Name)]
 public sealed class JsonFileTodoRepositoryTests : IDisposable
 {
+    private static readonly DateTimeOffset Now = new(2026, 10, 26, 12, 0, 0, TimeSpan.Zero);
+
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "uai-zerovp-json-tests", Guid.NewGuid().ToString("N"));
+    private readonly FakeLogger<JsonFileTodoRepository> _logger = new();
 
     private string FilePath => Path.Combine(_directory, "todos.json");
 
@@ -31,241 +27,138 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         }
     }
 
-    private JsonFileTodoRepository CreateRepository(bool seedSampleData = false, TimeSpan? lockTimeout = null)
-    {
-        var storageOptions = new JsonFileTodoOptions { FilePath = FilePath };
-        if (lockTimeout is not null)
-        {
-            storageOptions.LockTimeout = lockTimeout.Value;
-        }
+    private JsonFileTodoRepository CreateJsonRepository(string? filePath = null) =>
+        new(new JsonFileTodoOptions { FilePath = filePath ?? FilePath }, _logger, new FakeTimeProvider(Now));
 
-        return new JsonFileTodoRepository(
-            new JsonFileTodoStore(storageOptions, new FakeLogger<JsonFileTodoStore>()),
-            storageOptions,
-            new InMemoryTodoOptions { SeedSampleData = seedSampleData });
+    private void WriteFile(string content)
+    {
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(FilePath, content);
     }
 
     private static TodoItem CreateItem(string title = "Úkol") => new()
     {
         Id = Guid.NewGuid(),
         Title = title,
-        CreatedAtUtc = DateTimeOffset.UtcNow
+        CreatedAtUtc = Now,
+        UpdatedAtUtc = Now
     };
 
-    #region Sdílení mezi instancemi
+    #region Konstruktor
 
-    [Fact]
-    public async Task Add_ThroughOneInstance_IsVisibleThroughAnother()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Constructor_MissingFilePath_Throws(string? filePath)
     {
-        var instanceA = CreateRepository();
-        var instanceB = CreateRepository();
-        var item = CreateItem("Z instance A");
-
-        await instanceA.AddAsync(item);
-
-        Assert.Equal(item.Id, Assert.Single(await instanceB.GetAllAsync()).Id);
-        Assert.NotNull(await instanceB.GetByIdAsync(item.Id));
-    }
-
-    [Fact]
-    public async Task UpdateAndDelete_ThroughOneInstance_AreVisibleThroughAnother()
-    {
-        var instanceA = CreateRepository();
-        var instanceB = CreateRepository();
-        var kept = CreateItem("Zůstane");
-        var deleted = CreateItem("Smaže se");
-        await instanceA.AddRangeAsync([kept, deleted]);
-
-        kept = kept.Complete(kept.CreatedAtUtc);
-        Assert.NotNull(await instanceB.UpdateAsync(kept));
-        Assert.True(await instanceB.DeleteAsync(deleted.Id));
-
-        var remaining = Assert.Single(await instanceA.GetAllAsync());
-        Assert.Equal(kept.Id, remaining.Id);
-        Assert.True(remaining.IsCompleted);
-    }
-
-    [Fact]
-    public async Task Update_FromStaleVersionInAnotherInstance_ThrowsAndKeepsTheFirstChange()
-    {
-        // Dvě instance API načtou stejný úkol. Druhá změna nesmí přepsat první (lost update).
-        var instanceA = CreateRepository();
-        var instanceB = CreateRepository();
-        var item = CreateItem("Původní");
-        await instanceA.AddAsync(item);
-        var readByA = (await instanceA.GetByIdAsync(item.Id))!;
-        var readByB = (await instanceB.GetByIdAsync(item.Id))!;
-
-        readByA = readByA with { Title = "Změna z instance A" };
-        Assert.NotNull(await instanceA.UpdateAsync(readByA));
-
-        readByB = readByB with { Title = "Změna z instance B" };
-        await Assert.ThrowsAsync<TodoConcurrencyException>(() => instanceB.UpdateAsync(readByB));
-
-        var stored = (await instanceB.GetByIdAsync(item.Id))!;
-        Assert.Equal("Změna z instance A", stored.Title);
-        Assert.Equal(1, stored.Version);
-    }
-
-    [Fact]
-    public async Task Delete_FromStaleVersionInAnotherInstance_ThrowsAndKeepsTheTask()
-    {
-        // Instance B načte úkol, instance A ho změní. B pak nesmí smazat úkol, jehož změnu neviděla.
-        var instanceA = CreateRepository();
-        var instanceB = CreateRepository();
-        var item = CreateItem("Původní");
-        await instanceA.AddAsync(item);
-        var readByB = (await instanceB.GetByIdAsync(item.Id))!;
-        Assert.NotNull(await instanceA.UpdateAsync(item with { Title = "Změna z instance A" }));
-
-        await Assert.ThrowsAsync<TodoConcurrencyException>(
-            () => instanceB.DeleteAsync(item.Id, expectedVersion: readByB.Version));
-
-        Assert.NotNull(await instanceA.GetByIdAsync(item.Id));
-    }
-
-    [Fact]
-    public async Task Load_FileWithoutVersion_StartsAtVersionZero()
-    {
-        // Soubor uložený před zavedením verzí pole "version" nemá.
-        Directory.CreateDirectory(_directory);
-        var id = Guid.NewGuid();
-        await File.WriteAllTextAsync(FilePath,
-            $$"""[{"id":"{{id}}","title":"Starý úkol","priority":"Normal","isCompleted":false,"createdAtUtc":"2026-10-01T08:00:00+00:00","updatedAtUtc":"2026-10-01T08:00:00+00:00"}]""");
-        var repository = CreateRepository();
-
-        var item = (await repository.GetByIdAsync(id))!;
-        Assert.Equal(0, item.Version);
-
-        item = item with { Title = "Upravený starý úkol" };
-        Assert.NotNull(await repository.UpdateAsync(item));
-        Assert.Equal(1, (await repository.GetByIdAsync(id))!.Version);
-    }
-
-    [Fact]
-    public async Task UpdateAsync_Success_DoesNotChangeInput()
-    {
-        var repository = CreateRepository();
-        var item = CreateItem();
-        await repository.AddAsync(item);
-
-        var saved = await repository.UpdateAsync(item);
-
-        Assert.NotNull(saved);
-        Assert.NotSame(item, saved);
-        Assert.Equal(0, item.Version);
+        Assert.ThrowsAny<ArgumentException>(() =>
+            new JsonFileTodoRepository(new JsonFileTodoOptions { FilePath = filePath }, _logger));
     }
 
     #endregion
 
-    #region Aktuální obsah souboru
+    #region Uložení a načtení
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ExternalEdit_WithSameLengthAndTimestamp_IsReadAndPreserved(bool mutateFirst)
+    [Fact]
+    public void SaveThenLoad_ReturnsAllFields()
     {
-        var repository = CreateRepository();
-        var item = CreateItem("AAAA");
-        await repository.AddAsync(item);
-        var timestamp = File.GetLastWriteTimeUtc(FilePath);
-        var json = await File.ReadAllTextAsync(FilePath);
-        await File.WriteAllTextAsync(FilePath, json.Replace("AAAA", "BBBB", StringComparison.Ordinal));
-        File.SetLastWriteTimeUtc(FilePath, timestamp);
-        Assert.Equal(json.Length, (await File.ReadAllTextAsync(FilePath)).Length);
-
-        if (mutateFirst)
+        var item = new TodoItem
         {
-            await repository.AddAsync(CreateItem("Další"));
-        }
+            Id = Guid.NewGuid(),
+            UserId = "jan.novak",
+            Title = "Napsat Dockerfile",
+            Description = "Vícefázový build",
+            Priority = TodoItemPriority.High,
+            IsCompleted = true,
+            DueAtUtc = Now.AddDays(7),
+            CreatedAtUtc = Now.AddDays(-1),
+            CompletedAtUtc = Now,
+            UpdatedAtUtc = Now
+        };
 
-        Assert.Equal("BBBB", (await repository.GetByIdAsync(item.Id))!.Title);
-        await repository.AddAsync(CreateItem("Poslední"));
-        Assert.Equal("BBBB", (await CreateRepository().GetByIdAsync(item.Id))!.Title);
+        CreateJsonRepository().Save([item]);
+        var loaded = Assert.Single(CreateJsonRepository().GetStoredItems()!);
+
+        Assert.Equivalent(item, loaded, strict: true);
     }
 
     [Fact]
-    public async Task Read_AfterManualEditOfTheFile_SeesTheEdit()
+    public void Load_FileFromBeforeUsers_LoadsTasksWithoutUser()
     {
-        // Každé čtení musí načíst aktuální obsah souboru.
-        var repository = CreateRepository();
-        var item = CreateItem("Původní");
-        await repository.AddAsync(item);
-        Assert.Equal("Původní", (await repository.GetByIdAsync(item.Id))!.Title);
+        // Soubor uložený před zavedením userId toto pole nemá – úkoly se musí načíst dál.
+        WriteFile("""[{"id": "0f8fad5b-d9cb-469f-a165-70867728950e", "title": "Starý úkol", "createdAtUtc": "2026-10-26T12:00:00Z"}]""");
 
-        var json = await File.ReadAllTextAsync(FilePath);
-        await File.WriteAllTextAsync(FilePath, json.Replace("Původní", "Upraveno ručně", StringComparison.Ordinal));
+        var loaded = Assert.Single(CreateJsonRepository().GetStoredItems()!);
 
-        Assert.Equal("Upraveno ručně", (await repository.GetByIdAsync(item.Id))!.Title);
+        Assert.Equal("Starý úkol", loaded.Title);
+        Assert.Null(loaded.UserId);
+        Assert.Equal(0, loaded.Version);
+        Assert.Equal(default, loaded.UpdatedAtUtc);
     }
 
     [Fact]
-    public async Task Read_AfterWriteOfAnotherInstance_SeesTheWrite()
+    public void SaveThenLoad_KeepsAllItems()
     {
-        var instanceA = CreateRepository();
-        var instanceB = CreateRepository();
-        var item = CreateItem("Původní");
-        await instanceA.AddAsync(item);
-        Assert.NotNull(await instanceA.GetByIdAsync(item.Id));
+        var items = new[] { CreateItem("A"), CreateItem("B"), CreateItem("C") };
 
-        var readByB = (await instanceB.GetByIdAsync(item.Id))!;
-        readByB = readByB with { Title = "Změna z instance B" };
-        await instanceB.UpdateAsync(readByB);
+        CreateJsonRepository().Save(items);
+        var loaded = CreateJsonRepository().GetStoredItems()!;
 
-        Assert.Equal("Změna z instance B", (await instanceA.GetByIdAsync(item.Id))!.Title);
+        Assert.Equal(items.Select(item => item.Id).Order(), loaded.Select(item => item.Id).Order());
     }
 
     [Fact]
-    public async Task FailedUpdate_DoesNotChangeStoredData()
+    public void SaveThenLoad_EmptyList_ReturnsEmptyList()
     {
-        var repository = CreateRepository();
-        var item = CreateItem("Původní");
-        await repository.AddAsync(item);
-        var stale = item.Clone();
-        item = item with { Title = "Uloženo" };
-        await repository.UpdateAsync(item);
+        CreateJsonRepository().Save([]);
 
-        stale = stale with { Title = "Neuloží se" };
-        await Assert.ThrowsAsync<TodoConcurrencyException>(() => repository.UpdateAsync(stale));
-
-        Assert.Equal("Uloženo", (await repository.GetByIdAsync(item.Id))!.Title);
-        Assert.Equal("Uloženo", (await CreateRepository().GetByIdAsync(item.Id))!.Title);
+        Assert.Empty(CreateJsonRepository().GetStoredItems()!);
     }
 
     [Fact]
-    public async Task UpdateAsync_ModifyingResult_DoesNotChangeStoredData()
+    public void Save_CreatesMissingDirectory()
     {
-        // Změna vrácené hodnoty nesmí ovlivnit uložený úkol.
-        var repository = CreateRepository();
-        var item = CreateItem("Původní");
-        await repository.AddAsync(item);
+        var nestedPath = Path.Combine(_directory, "a", "b", "todos.json");
 
-        var saved = await repository.UpdateAsync(item);
-        Assert.NotNull(saved);
-        var changed = saved with { Title = "Změněno bez UpdateAsync" };
+        CreateJsonRepository(nestedPath).Save([CreateItem()]);
 
-        var stored = await repository.GetByIdAsync(item.Id);
-        Assert.NotNull(stored);
-        Assert.Equal("Původní", stored.Title);
+        Assert.True(File.Exists(nestedPath));
     }
 
     [Fact]
-    public async Task ConcurrentWrites_FromTwoInstances_LoseNoTask()
+    public void Save_OverwritesPreviousContentAndLeavesNoTempFile()
     {
-        const int tasksPerInstance = 25;
-        var instanceA = CreateRepository();
-        var instanceB = CreateRepository();
+        var json = CreateJsonRepository();
+        json.Save([CreateItem("Starý")]);
 
-        // Obě instance zapisují současně. Bez zámku by si navzájem přepisovaly soubor
-        // a část úkolů by zmizela.
-        await Task.WhenAll(
-            Enumerable.Range(0, tasksPerInstance).SelectMany(_ => new[]
-            {
-                Task.Run(() => instanceA.AddAsync(CreateItem("A"))),
-                Task.Run(() => instanceB.AddAsync(CreateItem("B")))
-            }));
+        var newItem = CreateItem("Nový");
+        json.Save([newItem]);
 
-        Assert.Equal(2 * tasksPerInstance, await CreateRepository().CountAsync());
+        Assert.Equal(newItem.Id, Assert.Single(json.GetStoredItems()!).Id);
+        Assert.Equal(["todos.json"], Directory.GetFiles(_directory).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void Save_WritesReadableJson()
+    {
+        var item = CreateItem();
+        item = item with { Priority = TodoItemPriority.High };
+
+        CreateJsonRepository().Save([item]);
+        var json = File.ReadAllText(FilePath);
+
+        // Stejné konvence jako API – soubor se dá prohlédnout i opravit ručně.
+        Assert.Contains("\"title\": \"Úkol\"", json);
+        Assert.Contains("\"priority\": \"High\"", json);
+    }
+
+    [Fact]
+    public void Save_LogsCount()
+    {
+        CreateJsonRepository().Save([CreateItem(), CreateItem()]);
+
+        Assert.Contains("Saved 2 tasks", _logger.LatestRecord.Message);
     }
 
     #endregion
@@ -273,158 +166,93 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
     #region Chybějící soubor
 
     [Fact]
-    public async Task MissingFile_SampleDataAreCreatedOnceAndShared()
+    public void Load_MissingFile_ReturnsNullAndCreatesNothing()
     {
-        var instanceA = CreateRepository(seedSampleData: true);
-        var instanceB = CreateRepository(seedSampleData: true);
-
-        var first = await instanceA.GetAllAsync();
-        var second = await instanceB.GetAllAsync();
-
-        // Ukázková data se do souboru uloží hned při prvním čtení – jinak by každé čtení
-        // vytvořilo nové úkoly s jinými identifikátory.
-        Assert.Equal(4, first.Count);
-        Assert.Equal(first.Select(item => item.Id), second.Select(item => item.Id));
-        Assert.True(File.Exists(FilePath));
-    }
-
-    [Fact]
-    public async Task FailedWrite_LeavesTheFileUnchanged()
-    {
-        var repository = CreateRepository();
-        var item = CreateItem();
-        await repository.AddAsync(item);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.AddRangeAsync([CreateItem(), item]));
-
-        Assert.Equal(item.Id, Assert.Single(await CreateRepository().GetAllAsync()).Id);
+        Assert.Null(CreateJsonRepository().GetStoredItems());
+        Assert.False(Directory.Exists(_directory));
+        Assert.Equal(LogLevel.Information, _logger.LatestRecord.Level);
     }
 
     #endregion
 
-    #region Zámek
+    #region Poškozený soubor
 
     [Theory]
-    [InlineData(unchecked((int)0x80070020), true, false)]
-    [InlineData(unchecked((int)0x80070021), true, false)]
-    [InlineData(11, false, true)]
-    [InlineData(unchecked((int)0x80070070), false, false)]
-    [InlineData(unchecked((int)0x80070003), false, false)]
-    [InlineData(unchecked((int)0x80130020), false, false)]
-    [InlineData(5, false, false)]
-    [InlineData(28, false, false)]
-    public void LockErrors_OnlyPlatformContentionIsRetried(int error, bool windows, bool linux)
+    [InlineData("\"priority\":99", "priority")]
+    [InlineData("\"version\":-1", "version")]
+    [InlineData("\"title\":\"   \"", "title")]
+    [InlineData("\"isCompleted\":true", "completedAtUtc")]
+    [InlineData("\"completedAtUtc\":\"2026-10-26T12:00:00Z\"", "isCompleted")]
+    public void Load_InvalidPersistedRecord_BacksUpAndReportsReason(string field, string reason)
     {
-        // Plný disk, chybějící cesta a EIO nejsou obsazený zámek; text chyby nerozhoduje.
-        var exception = new IOException("Soubor nelze otevřít.", error);
-        var expected = OperatingSystem.IsWindows() ? windows : OperatingSystem.IsLinux() && linux;
-        Assert.Equal(expected, JsonFileTodoRepository.IsLockContention(exception));
+        WriteFile("[{\"id\":\"0f8fad5b-d9cb-469f-a165-70867728950e\",\"title\":\"Úkol\",\"createdAtUtc\":\"2026-10-26T12:00:00Z\"," + field + "}]");
+        var original = File.ReadAllText(FilePath);
+
+        Assert.Null(CreateJsonRepository().GetStoredItems());
+
+        Assert.Contains(reason, _logger.LatestRecord.Message, StringComparison.Ordinal);
+        Assert.Equal(original, File.ReadAllText(Assert.Single(Directory.GetFiles(_directory, "*.corrupt-*"))));
     }
 
     [Fact]
-    public async Task LockedFile_CancellationWhileWaiting_IsObserved()
+    public void Load_TwoCorruptFilesAtSameTime_PreservesBothOriginals()
     {
-        Directory.CreateDirectory(_directory);
-        await using var held = new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        using var cancellation = new CancellationTokenSource();
-        var pending = CreateRepository().CountAsync(cancellation.Token);
-        Assert.False(pending.IsCompleted);
-        await cancellation.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
-    }
+        var json = CreateJsonRepository();
+        WriteFile("{ první");
+        Assert.Null(json.GetStoredItems());
+        WriteFile("{ druhý");
+        Assert.Null(json.GetStoredItems());
 
-    [Fact]
-    public async Task LockPathIsDirectory_PropagatesErrorWithoutTimeout()
-    {
-        Directory.CreateDirectory(FilePath + ".lock");
-        var exception = await Record.ExceptionAsync(() => CreateRepository(lockTimeout: TimeSpan.Zero).CountAsync());
-        Assert.NotNull(exception);
-        Assert.IsNotType<TimeoutException>(exception);
-        Assert.True(exception is IOException or UnauthorizedAccessException);
+        var backups = Directory.GetFiles(_directory, "*.corrupt-*");
+        Assert.Equal(2, backups.Length);
+        Assert.Equal(new[] { "{ druhý", "{ první" }.Order(), backups.Select(File.ReadAllText).Order());
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Save_DiskFailure_PreservesFileAndObservableState(bool replacementFailure)
+    [InlineData("")]
+    [InlineData("{ tohle není JSON")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("[null]")]
+    [InlineData("[{\"title\": \"Bez Id a data vytvoření\"}]")]
+    [InlineData("[{\"id\": \"0f8fad5b-d9cb-469f-a165-70867728950e\", \"title\": null, \"createdAtUtc\": \"2026-10-26T12:00:00Z\"}]")]
+    [InlineData("[{\"id\": \"0f8fad5b-d9cb-469f-a165-70867728950e\", \"title\": \"A\", \"priority\": \"Urgent\", \"createdAtUtc\": \"2026-10-26T12:00:00Z\"}]")]
+    public void Load_CorruptedFile_ReturnsNullAndLogsError(string content)
     {
-        var repository = CreateRepository();
+        WriteFile(content);
+
+        Assert.Null(CreateJsonRepository().GetStoredItems());
+
+        var record = _logger.LatestRecord;
+        Assert.Equal(LogLevel.Error, record.Level);
+        Assert.Contains(FilePath, record.Message);
+    }
+
+    [Fact]
+    public void Load_DuplicateIds_IsTreatedAsCorrupted()
+    {
         var item = CreateItem();
-        await repository.AddAsync(item);
-        var original = await File.ReadAllTextAsync(FilePath);
-        if (replacementFailure && !OperatingSystem.IsWindows())
-        {
-            // Unix dovoluje přejmenovat otevřený soubor; výměnu zablokuje oprávnění adresáře.
-            var mode = File.GetUnixFileMode(_directory);
-            await File.WriteAllTextAsync(FilePath + ".tmp", "");
-            File.SetUnixFileMode(_directory, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-            try
-            {
-                await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => repository.UpdateAsync(item with { Title = "Změna" }));
-            }
-            finally
-            {
-                File.SetUnixFileMode(_directory, mode);
-            }
-        }
-        else if (replacementFailure)
-        {
-            using var held = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var failure = await Record.ExceptionAsync(() => repository.UpdateAsync(item with { Title = "Změna" }));
-            Assert.True(failure is IOException or UnauthorizedAccessException);
-            Assert.True(File.Exists(FilePath + ".tmp"));
-        }
-        else
-        {
-            Directory.CreateDirectory(FilePath + ".tmp");
-            await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => repository.UpdateAsync(item with { Title = "Změna" }));
-            Directory.Delete(FilePath + ".tmp");
-        }
+        CreateJsonRepository().Save([item]);
+        var single = File.ReadAllText(FilePath).Trim().TrimStart('[').TrimEnd(']');
+        WriteFile($"[{single},{single}]");
 
-        if (replacementFailure)
-        {
-            Assert.Contains("Změna", await File.ReadAllTextAsync(FilePath + ".tmp"), StringComparison.Ordinal);
-        }
-        Assert.Equal(original, await File.ReadAllTextAsync(FilePath));
-        Assert.Equal(item, await repository.GetByIdAsync(item.Id));
-        Assert.Equal(item, await CreateRepository().GetByIdAsync(item.Id));
-        Assert.NotNull(await repository.UpdateAsync(item with { Title = "Další pokus" }));
+        Assert.Null(CreateJsonRepository().GetStoredItems());
+        Assert.Equal(LogLevel.Error, _logger.LatestRecord.Level);
     }
 
     [Fact]
-    public async Task LockedFile_WaitsUntilTheOtherInstanceReleasesIt()
+    public void Load_CorruptedFile_IsMovedAsideSoTheNextSaveKeepsIt()
     {
-        var repository = CreateRepository();
-        Directory.CreateDirectory(_directory);
-        var otherInstance = new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        WriteFile("{ poškozeno");
+        var json = CreateJsonRepository();
 
-        var adding = repository.AddAsync(CreateItem());
-        Assert.False(adding.IsCompleted);
+        json.GetStoredItems();
+        json.Save([CreateItem()]);
 
-        await otherInstance.DisposeAsync();
-        await adding;
-
-        Assert.Equal(1, await repository.CountAsync());
-    }
-
-    [Fact]
-    public async Task LockedFile_ThrowsTimeoutWhenItIsNotReleased()
-    {
-        var repository = CreateRepository(lockTimeout: TimeSpan.FromMilliseconds(100));
-        Directory.CreateDirectory(_directory);
-        await using var otherInstance = new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-
-        await Assert.ThrowsAsync<TimeoutException>(() => repository.CountAsync());
-    }
-
-    [Fact]
-    public async Task CancelledToken_ThrowsWithoutTouchingTheFile()
-    {
-        using var cancellation = new CancellationTokenSource();
-        await cancellation.CancelAsync();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateRepository().GetAllAsync(cancellationToken: cancellation.Token));
-        Assert.False(Directory.Exists(_directory));
+        var backupPath = Assert.Single(Directory.GetFiles(_directory, "todos.json.corrupt-20261026T120000Z-*"));
+        Assert.Equal("{ poškozeno", File.ReadAllText(backupPath));
+        Assert.Single(json.GetStoredItems()!);
+        Assert.Contains(backupPath, _logger.Collector.GetSnapshot().Single(r => r.Level == LogLevel.Error).Message);
     }
 
     #endregion

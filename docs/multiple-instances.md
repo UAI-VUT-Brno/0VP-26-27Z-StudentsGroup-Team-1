@@ -98,7 +98,8 @@ To get one file per instance instead, give each instance its own `PersistentLogg
 
 | Test class | What it covers |
 |---|---|
-| `JsonFileTodoRepositoryTests` | Two repositories over one file stand for two instances: changes are visible through the other one, concurrent writes lose no task, the lock is waited for |
+| `SharedJsonFileTests` | Two repositories over one file stand for two instances: changes are visible through the other one, concurrent writes lose no task, the lock is waited for, shutting one down keeps what the other saved |
+| `JsonFileProcessTests` | Two real processes over one file: additions are shared, a stale update is rejected, the lock is released when a process exits |
 | `InstanceIdentityTests` | The name from configuration and its default; two API hosts return different names in `GET /api/info`; the `X-Instance-Id` header on `200`, `404` and `/health` |
 | `OpenApiDocumentTests` | `X-Instance-Id` is documented as a required header of every response, and real responses send it |
 

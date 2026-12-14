@@ -4,13 +4,28 @@ Tasks survive a restart of the API or its container. They are stored in a JSON f
 
 ## How it works
 
-The file is the single source of truth, so several API instances can share it. Every repository operation:
+Two classes work together. Each has one job:
 
-1. locks the file (see [Locking](#locking)),
-2. reads the actual current file on every operation (no timestamp/length cache),
-3. runs the operation on them,
-4. writes the file back for a write operation, or initializes a missing/recovered file,
-5. releases the lock.
+| Class | Job | Methods |
+|---|---|---|
+| `InMemory/InMemoryTodoRepository` | The `ITodoRepository` the API uses. Keeps the tasks in memory (a dictionary) and does all the work with them: filter and sort, add, all-or-nothing batch, version check, delete. | the `ITodoRepository` methods, `Dispose()` |
+| `JsonFile/JsonFileTodoRepository` | Works only with the JSON file. Keeps no tasks itself. | `GetStoredItems()`, `Save(items)`, `LockFile()` / `LockFileAsync()` |
+
+The life of `InMemoryTodoRepository` over the file:
+
+1. **Start.** The constructor gets the `JsonFileTodoRepository` and loads the tasks: `GetStoredItems()`.
+   When the file does not exist yet (or is broken), it starts with the sample data (or with no tasks)
+   and saves them right away, so every instance starts with the same tasks.
+2. **Every operation.** It locks the file (see [Locking](#locking)), loads it again, because another
+   instance may have changed it, does the work in memory, saves the file right away if something
+   changed, and unlocks the file. A crash therefore loses nothing that was already saved.
+3. **Shutdown.** The DI container disposes the repository when the app stops (Ctrl+C, `docker stop`).
+   `Dispose()` locks the file, loads it and saves the tasks one last time. Loading first matters:
+   another instance may have saved changes since this one last read the file, and saving without
+   loading would delete them.
+
+The file is the single source of truth, so the three instances (see [multiple-instances.md](multiple-instances.md))
+see each other's changes immediately.
 
 After a successful save, `todos.json` contains the complete replacement and the next
 cooperating reader sees it. Saving writes `todos.json.tmp` in the same directory,
@@ -22,25 +37,22 @@ This is a visibility and complete-replacement guarantee on supported local stora
 There is no explicit disk/directory flush protocol and no verified host or power-loss
 durability guarantee. Restart and process-exit tests do not establish crash durability.
 
-The implementation is in `src/UAI.ZeroVP.Data/JsonFile/`:
+Without a file path (`Todo:Storage:FilePath` empty, as in most tests), `InMemoryTodoRepository`
+is created without a `JsonFileTodoRepository` and keeps the tasks only in memory.
 
-| Class | Responsibility |
-|---|---|
-| `JsonFileTodoRepository` | `ITodoRepository` over the file: lock, read, run the operation, write. The operation itself (filter, ordering, all-or-nothing batch, version check) is done by a `TodoCollection` filled with the loaded tasks – the same class `InMemoryTodoRepository` keeps under its lock. When the file is missing or corrupted, the collection starts with `TodoSampleData` if `Todo:SeedSampleData` is `true`. |
-| `JsonFileTodoStore` | Reads and writes the file, handles a missing and a corrupted file |
-| `JsonFileTodoOptions` | Configuration (`Todo:Storage:FilePath`, lock timeout) |
-
-The registration `AddJsonFileTodoData` in `DataServiceCollectionExtensions` puts it together. Controllers and read-only MCP tools still depend only on `ITodoRepository`.
+The registration `AddJsonFileTodoData` in `DataServiceCollectionExtensions` puts it together. Sample data
+are added by the registration, not by the repositories. Controllers and read-only MCP tools depend only on `ITodoRepository`.
+`JsonFileTodoOptions` holds the configuration (`Todo:Storage:FilePath`, lock timeout).
 
 ## File states
 
-The file is checked on every operation, not only at start-up.
+The file is loaded at start and again on every operation.
 
-| File state | What happens | Log |
-|---|---|---|
-| Exists and is valid | Tasks are loaded; sample data is **not** added, even if the file holds an empty list | `Debug`: `Loaded N tasks from …` |
-| Does not exist | Start from scratch: four sample tasks if `Todo:SeedSampleData` is `true`, otherwise empty. The file is created right away, even by a read, so all instances see the same sample tasks. | `Information`: `Task file … does not exist, starting from scratch.` |
-| Corrupted | The file is renamed to `todos.json.corrupt-<UTC timestamp>-<unique ID>` and the API starts from scratch as above | `Error`: `Task file … is corrupted and was moved to …` with the reason |
+| File state | At start (constructor) | While running (every operation) | Log |
+|---|---|---|---|
+| Exists and is valid | Tasks are loaded; sample data is **not** added, even if the file holds an empty list | Tasks in memory are replaced by the ones in the file | `Debug`: `Loaded N tasks from …` |
+| Does not exist | Four sample tasks if `Todo:SeedSampleData` is `true`, otherwise empty; the file is created right away | The tasks in memory stay; the next change (or the shutdown) writes them back to a new file | `Information`: `Task file … does not exist yet.` |
+| Corrupted | The file is renamed to `todos.json.corrupt-<UTC timestamp>-<unique ID>`, then as "does not exist" | Renamed the same way, then as "does not exist" | `Error`: `Task file … is corrupted and was moved to …` with the reason |
 
 A file counts as corrupted when it is not valid JSON, is not a list of tasks, contains `null` instead of a task, misses a required field (`id`, `title`, `createdAtUtc`), has `null` in `title`, has an undefined string or numeric `priority`, a negative `version`, a blank title,
 inconsistent completion state (`isCompleted` must agree with presence of `completedAtUtc`),
@@ -102,8 +114,8 @@ Tests never touch `src/UAI.ZeroVP.API/data/`. The API test factories set `Todo:S
 
 | Test class | What it covers |
 |---|---|
-| `JsonFileTodoStoreTests` | Save and load of all fields, missing file, corrupted file variants, backup of the corrupted file, atomic overwrite |
-| `JsonFileTodoRepositoryTests` | Two repositories over one file (= two instances): changes are visible through the other one, concurrent writes lose no task, an update from a stale version in the other instance is rejected, sample data are created once, a failed write leaves the file unchanged, waiting for and timing out on the lock, same-length manual edits with restored timestamps are read and preserved, a file without `version` |
+| `JsonFileTodoRepositoryTests` | The JSON file alone: save and load of all fields, missing file, corrupted file variants, backup of the corrupted file, atomic overwrite |
+| `SharedJsonFileTests` | `InMemoryTodoRepository` over one file, two repositories standing for two instances: start loads the file, `Dispose()` writes the tasks and keeps what another instance saved, changes are visible through the other one, concurrent writes lose no task, an update from a stale version in the other instance is rejected, sample data are created once, a failed write leaves the file unchanged, waiting for and timing out on the lock, same-length manual edits with restored timestamps are read and preserved, a file without `version` |
 | `JsonFileTodoDataTests` | DI registration; a change is in the file immediately; a host is stopped and a new host on the same file loads the tasks (restart), changes and deletions survive, a corrupted file at start |
 | `JsonFileProcessTests` | Real child processes: shared-file additions, stale version rejection, OS lock release after process exit, bounded stdin/stdout coordination |
 | `InMemoryTodoRepositoryTests` | The repository starts from the given items and adds nothing itself; versions and conflicts; concurrent readers never see part of a batch |
@@ -114,7 +126,7 @@ Tests never touch `src/UAI.ZeroVP.API/data/`. The API test factories set `Todo:S
 Several instances (processes) may use the file at the same time, so every operation holds a lock for the whole read–change–write cycle:
 
 - **Between processes**: the lock file `todos.json.lock` next to the data file, opened with `FileShare.None`. While one instance has it open, others cannot open it and retry every 10 ms. The lock file is never deleted; deleting it could let two instances in at once.
-- **Inside one process**: a `SemaphoreSlim` in the repository, so concurrent requests of one instance queue up instead of polling the lock file.
+- **Inside one process**: a `SemaphoreSlim` in `InMemoryTodoRepository`, so concurrent requests of one instance queue up instead of polling the lock file.
 
 Reads hold the lock too, so they never see a file that is being replaced.
 
@@ -126,11 +138,11 @@ all inside the lock. Otherwise it throws `TodoConcurrencyException`, and the API
 
 Without this, `PUT` and `complete` could lose a change: they read the task in one locked operation
 and write it in another, so another request (or instance) could change the task in between, and the later
-write would silently overwrite it. The in-memory repository uses the same rule under its own lock.
+write would silently overwrite it. Without a file, the same rule runs under the in-process lock only.
 
 ## Batches
 
-`AddRangeAsync` (used by `POST /api/todos/repeat`) stores all tasks or none. The in-memory repository
+`AddRangeAsync` (used by `POST /api/todos/repeat`) stores all tasks or none. The repository
 checks the whole batch and adds it under one lock, which reads use too, so a concurrent `GET` sees either
 the whole batch or none of it.
 
@@ -166,7 +178,7 @@ Windows antivirus scanning. See [performance results](api-performance.md).
   once a mutation starts, saving completes without cancellation to keep its outcome clear.
 - Only recognized lock contention is retried: Windows sharing/lock violations and Linux
   EAGAIN/EWOULDBLOCK. Other I/O errors propagate immediately. Lock waits honor cancellation.
-- `/health` performs a repository read; missing/corrupt storage may be initialized or reset.
+- `/health` performs a repository read; a corrupt file is moved aside and the tasks in memory are kept.
   Healthy means that read succeeded, not that future writes, replacement, free disk space,
   backups, limiter behavior, or host/power-loss durability have been verified. Its timeout
   cannot forcibly interrupt synchronous filesystem I/O.

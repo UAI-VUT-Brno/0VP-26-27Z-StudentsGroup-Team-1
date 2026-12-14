@@ -6,9 +6,9 @@ using UAI.ZeroVP.Data.InMemory;
 using UAI.ZeroVP.Data.JsonFile;
 
 var options = new JsonFileTodoOptions { FilePath = args[0] };
-var repository = new JsonFileTodoRepository(
-    new JsonFileTodoStore(options, NullLogger<JsonFileTodoStore>.Instance),
-    options, new InMemoryTodoOptions { SeedSampleData = false });
+var repository = new InMemoryTodoRepository(
+    new JsonFileTodoRepository(options, NullLogger<JsonFileTodoRepository>.Instance),
+    initialItems: []);
 FileStream? heldLock = null;
 Console.WriteLine("ready");
 try

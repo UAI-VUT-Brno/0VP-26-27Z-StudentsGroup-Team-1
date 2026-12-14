@@ -3,6 +3,22 @@
 **Requirement:** every API endpoint must return a response to the client within **500 ms**,
 also when several users use the API at the same time.
 
+## Repository refactor (2026-12-14)
+
+`InMemoryTodoRepository` now keeps the tasks and `JsonFileTodoRepository` only reads, writes and locks
+the file (see [persistence.md](persistence.md)). The file is still read and written under the lock on
+every operation, exactly as after the reliability change below, so the I/O per request is the same.
+
+One run each, Release, .NET SDK 10.0.116, Linux x64 (Ubuntu 24.04, no antivirus), 50 users x 20 iterations:
+
+| | p99 before (main `f1aeee5`) | p99 after |
+|---|---|---|
+| Reads (5 endpoints) | 61–71 ms | 41–65 ms |
+| Writes (4 endpoints) | 106–213 ms | 106–181 ms |
+
+Both tests pass on Linux. They have not been run on Windows after this change; expect the result of
+the reliability change below (writes over the limit with Windows Defender scanning the file).
+
 ## Current reliability change (2026-12-13)
 
 The timestamp/length snapshot cache has been removed. Every operation reads the

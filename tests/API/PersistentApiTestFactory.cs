@@ -28,7 +28,7 @@ public sealed class PersistentApiTestFactory : WebApplicationFactory<Program>
     /// <summary>
     /// Zachycené logy JSON úložiště pro ověření chybových stavů v integračních testech.
     /// </summary>
-    public FakeLogger<JsonFileTodoStore> StoreLogger { get; } = new();
+    public FakeLogger<JsonFileTodoRepository> StoreLogger { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -46,7 +46,7 @@ public sealed class PersistentApiTestFactory : WebApplicationFactory<Program>
 
         builder.ConfigureServices(services =>
         {
-            services.AddSingleton<ILogger<JsonFileTodoStore>>(StoreLogger);
+            services.AddSingleton<ILogger<JsonFileTodoRepository>>(StoreLogger);
         });
     }
 }
