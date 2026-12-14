@@ -108,6 +108,17 @@ public static class TodoServiceExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(rateLimiting);
 
+        if (!rateLimiting.Enabled)
+        {
+            return services;
+        }
+
+        if (rateLimiting.PermitLimit <= 0 || rateLimiting.WindowSeconds <= 0)
+        {
+            throw new InvalidOperationException(
+                "RateLimiting:PermitLimit a RateLimiting:WindowSeconds musí být kladná celá čísla, pokud je RateLimiting:Enabled=true.");
+        }
+
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;

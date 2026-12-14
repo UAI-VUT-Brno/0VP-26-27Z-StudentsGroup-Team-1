@@ -76,7 +76,7 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         var deleted = CreateItem("Smaže se");
         await instanceA.AddRangeAsync([kept, deleted]);
 
-        kept = kept with { IsCompleted = true };
+        kept = kept.Complete(kept.CreatedAtUtc);
         Assert.NotNull(await instanceB.UpdateAsync(kept));
         Assert.True(await instanceB.DeleteAsync(deleted.Id));
 
@@ -158,12 +158,36 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
 
     #endregion
 
-    #region Snímek posledního čtení
+    #region Aktuální obsah souboru
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExternalEdit_WithSameLengthAndTimestamp_IsReadAndPreserved(bool mutateFirst)
+    {
+        var repository = CreateRepository();
+        var item = CreateItem("AAAA");
+        await repository.AddAsync(item);
+        var timestamp = File.GetLastWriteTimeUtc(FilePath);
+        var json = await File.ReadAllTextAsync(FilePath);
+        await File.WriteAllTextAsync(FilePath, json.Replace("AAAA", "BBBB", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(FilePath, timestamp);
+        Assert.Equal(json.Length, (await File.ReadAllTextAsync(FilePath)).Length);
+
+        if (mutateFirst)
+        {
+            await repository.AddAsync(CreateItem("Další"));
+        }
+
+        Assert.Equal("BBBB", (await repository.GetByIdAsync(item.Id))!.Title);
+        await repository.AddAsync(CreateItem("Poslední"));
+        Assert.Equal("BBBB", (await CreateRepository().GetByIdAsync(item.Id))!.Title);
+    }
 
     [Fact]
     public async Task Read_AfterManualEditOfTheFile_SeesTheEdit()
     {
-        // Instance si drží snímek posledního čtení; ruční úprava souboru ho musí zneplatnit.
+        // Každé čtení musí načíst aktuální obsah souboru.
         var repository = CreateRepository();
         var item = CreateItem("Původní");
         await repository.AddAsync(item);
@@ -192,7 +216,7 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task FailedUpdate_DoesNotChangeTheSnapshot()
+    public async Task FailedUpdate_DoesNotChangeStoredData()
     {
         var repository = CreateRepository();
         var item = CreateItem("Původní");
@@ -209,9 +233,9 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task UpdateAsync_ModifyingResult_DoesNotChangeTheSnapshot()
+    public async Task UpdateAsync_ModifyingResult_DoesNotChangeStoredData()
     {
-        // Další čtení stejné instance jde ze snímku; vrácený úkol na něj nesmí být navázaný.
+        // Změna vrácené hodnoty nesmí ovlivnit uložený úkol.
         var repository = CreateRepository();
         var item = CreateItem("Původní");
         await repository.AddAsync(item);
@@ -280,6 +304,93 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
 
     #region Zámek
 
+    [Theory]
+    [InlineData(unchecked((int)0x80070020), true, false)]
+    [InlineData(unchecked((int)0x80070021), true, false)]
+    [InlineData(11, false, true)]
+    [InlineData(unchecked((int)0x80070070), false, false)]
+    [InlineData(unchecked((int)0x80070003), false, false)]
+    [InlineData(unchecked((int)0x80130020), false, false)]
+    [InlineData(5, false, false)]
+    [InlineData(28, false, false)]
+    public void LockErrors_OnlyPlatformContentionIsRetried(int error, bool windows, bool linux)
+    {
+        // Plný disk, chybějící cesta a EIO nejsou obsazený zámek; text chyby nerozhoduje.
+        var exception = new IOException("Soubor nelze otevřít.", error);
+        var expected = OperatingSystem.IsWindows() ? windows : OperatingSystem.IsLinux() && linux;
+        Assert.Equal(expected, JsonFileTodoRepository.IsLockContention(exception));
+    }
+
+    [Fact]
+    public async Task LockedFile_CancellationWhileWaiting_IsObserved()
+    {
+        Directory.CreateDirectory(_directory);
+        await using var held = new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        using var cancellation = new CancellationTokenSource();
+        var pending = CreateRepository().CountAsync(cancellation.Token);
+        Assert.False(pending.IsCompleted);
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+    }
+
+    [Fact]
+    public async Task LockPathIsDirectory_PropagatesErrorWithoutTimeout()
+    {
+        Directory.CreateDirectory(FilePath + ".lock");
+        var exception = await Record.ExceptionAsync(() => CreateRepository(lockTimeout: TimeSpan.Zero).CountAsync());
+        Assert.NotNull(exception);
+        Assert.IsNotType<TimeoutException>(exception);
+        Assert.True(exception is IOException or UnauthorizedAccessException);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Save_DiskFailure_PreservesFileAndObservableState(bool replacementFailure)
+    {
+        var repository = CreateRepository();
+        var item = CreateItem();
+        await repository.AddAsync(item);
+        var original = await File.ReadAllTextAsync(FilePath);
+        if (replacementFailure && !OperatingSystem.IsWindows())
+        {
+            // Unix dovoluje přejmenovat otevřený soubor; výměnu zablokuje oprávnění adresáře.
+            var mode = File.GetUnixFileMode(_directory);
+            await File.WriteAllTextAsync(FilePath + ".tmp", "");
+            File.SetUnixFileMode(_directory, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            try
+            {
+                await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => repository.UpdateAsync(item with { Title = "Změna" }));
+            }
+            finally
+            {
+                File.SetUnixFileMode(_directory, mode);
+            }
+        }
+        else if (replacementFailure)
+        {
+            using var held = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var failure = await Record.ExceptionAsync(() => repository.UpdateAsync(item with { Title = "Změna" }));
+            Assert.True(failure is IOException or UnauthorizedAccessException);
+            Assert.True(File.Exists(FilePath + ".tmp"));
+        }
+        else
+        {
+            Directory.CreateDirectory(FilePath + ".tmp");
+            await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => repository.UpdateAsync(item with { Title = "Změna" }));
+            Directory.Delete(FilePath + ".tmp");
+        }
+
+        if (replacementFailure)
+        {
+            Assert.Contains("Změna", await File.ReadAllTextAsync(FilePath + ".tmp"), StringComparison.Ordinal);
+        }
+        Assert.Equal(original, await File.ReadAllTextAsync(FilePath));
+        Assert.Equal(item, await repository.GetByIdAsync(item.Id));
+        Assert.Equal(item, await CreateRepository().GetByIdAsync(item.Id));
+        Assert.NotNull(await repository.UpdateAsync(item with { Title = "Další pokus" }));
+    }
+
     [Fact]
     public async Task LockedFile_WaitsUntilTheOtherInstanceReleasesIt()
     {
@@ -288,7 +399,6 @@ public sealed class JsonFileTodoRepositoryTests : IDisposable
         var otherInstance = new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
 
         var adding = repository.AddAsync(CreateItem());
-        await Task.Delay(100);
         Assert.False(adding.IsCompleted);
 
         await otherInstance.DisposeAsync();

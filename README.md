@@ -48,7 +48,8 @@ Kontrolery a MCP nástroje přistupují k úložišti prostřednictvím rozhran�
 
 API ukládá úkoly do souboru JSON. Každá operace si soubor zamkne, přečte, provede změnu
 a hned ho uloží, takže úkoly přežijí restart a soubor může sdílet několik běžících instancí.
-Instance soubor znovu nečte, dokud ho nikdo jiný nezměnil (pozná to podle času změny a velikosti).
+Every operation reloads the actual file under the lock, including same-length external edits with restored timestamps.
+Use cooperating processes on supported local storage; see the [storage guarantees and limits](docs/persistence.md).
 Souběžné změny téhož úkolu se nepřepisují: každý úkol má verzi a změna ze staré verze skončí `409 Conflict`.
 Výchozí soubor je `data/todos.json` vůči kořeni aplikace;
 cestu mění nastavení `Todo:Storage:FilePath` (v kontejneru `Todo__Storage__FilePath`).
@@ -276,3 +277,20 @@ Workflow `CI` kontroluje i formátování: `dotnet format UAI.ZeroVP.sln --verif
 | Benchmark AI agentů | [docs/benchmark.md](docs/benchmark.md) |
 | Evaluace issue-to-PR | [docs/issue-to-pr.md](docs/issue-to-pr.md) |
 | Technická a evaluační zpráva | [docs/report/issue-to-pr-report.md](docs/report/issue-to-pr-report.md) |
+
+## Reliability contracts
+
+A successful file save exposes a complete replacement to the next cooperating reader;
+host/power-loss durability is not verified. Corrupt or unsupported records are moved to
+unique, non-overwriting backups and the store resets. Legacy missing userId/version and
+empty lists remain supported. Manual edits require stopping instances or using the same
+lock. Local NTFS/ext4 and local Docker volumes are the supported deployment model.
+
+Optional create/update `dueAtUtc` accepts a date-time string or null. Required
+`firstDueAtUtc` rejects null. Completing an already completed task returns it without
+changing its version, completion time, or audit time. Normal PUT retains its save semantics.
+
+When `RateLimiting:Enabled=true`, `RateLimiting:PermitLimit` and
+`RateLimiting:WindowSeconds` must both be positive integers; invalid values fail startup.
+Disabled limiting ignores these bounds. `/health` checks a storage read, not write access,
+limiter behavior or durability; synchronous filesystem I/O is not forcibly cancellable.

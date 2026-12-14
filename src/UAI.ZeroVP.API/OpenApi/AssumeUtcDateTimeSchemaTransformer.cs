@@ -1,4 +1,5 @@
-﻿using System.Text.Json.Serialization;
+﻿using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 using UAI.ZeroVP.DTO.Json;
@@ -26,7 +27,11 @@ public sealed class AssumeUtcDateTimeSchemaTransformer : IOpenApiSchemaTransform
 
         if (converterAttribute?.ConverterType == typeof(AssumeUtcDateTimeOffsetConverter))
         {
-            schema.Type = JsonSchemaType.String;
+            var isRequired = context.JsonPropertyInfo?.AttributeProvider?
+                .IsDefined(typeof(RequiredAttribute), inherit: false) == true;
+            schema.Type = context.JsonPropertyInfo?.PropertyType == typeof(DateTimeOffset?) && !isRequired
+                ? JsonSchemaType.String | JsonSchemaType.Null
+                : JsonSchemaType.String;
             schema.Format = "date-time";
         }
 

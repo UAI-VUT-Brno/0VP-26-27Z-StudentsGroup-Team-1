@@ -3,7 +3,43 @@
 **Requirement:** every API endpoint must return a response to the client within **500 ms**,
 also when several users use the API at the same time.
 
-## Summary
+## Current reliability change (2026-12-13)
+
+The timestamp/length snapshot cache has been removed. Every operation reads the
+actual file under the lock, so equal-length external edits with restored timestamps
+cannot be missed. The 500 ms p99 threshold remains unchanged. This correctness fix
+regresses performance on this Windows host and the opt-in write test now fails.
+
+One run of each existing performance test, Release, .NET SDK 10.0.405/runtime
+10.0.16, Windows x64 on local NTFS, 50 users x 20 iterations (1,000 requests per
+endpoint). The baseline is an isolated temporary `git archive HEAD` export of the
+original code; the modified checkout was measured first and baseline second.
+These are individual measurements, not medians or a controlled benchmark.
+
+| Endpoint | Baseline p99 (ms) | Reload-every-operation p99 (ms) |
+|---|---:|---:|
+| `GET /api/info` | 43.85 | 61.85 |
+| `GET /api/todos` | 26.73 | 43.09 |
+| `GET /api/todos?isCompleted=false` | 29.00 | 44.06 |
+| `GET /api/todos/{id}` | 29.51 | 37.95 |
+| `GET /health` | 44.55 | 54.77 |
+| `POST /api/todos` | 250.72 | 531.06 |
+| `PUT /api/todos/{id}` | 219.36 | 592.56 |
+| `POST /api/todos/{id}/complete` | 211.86 | 545.80 |
+| `DELETE /api/todos/{id}` | 177.31 | 588.00 |
+
+Baseline: 2 passed. Modified: 1 passed (reads), 1 failed (writes); all four write
+endpoint p99 values exceeded 500 ms (roughly 2.1-3.3 times baseline). No threshold,
+load, or assertions were relaxed. Extra synchronous reads/parsing under the single
+lock add queueing, with filesystem/antivirus costs affecting results. No replacement
+cache protocol was introduced. Linux/Docker performance was not measured here
+(Docker is unavailable). Network, host failure, and power-loss durability are not
+covered by these tests.
+
+The sections below retain historical measurements; their cache-based results and
+former compliance claims do not describe the current implementation.
+
+## Historical summary
 
 - The API met the 500 ms limit with a large margin even before any change.
   The slowest request measured under load was 260 ms (a single logging stall); typical requests took 3–6 ms.
@@ -207,7 +243,8 @@ scan (about 11 ms per write).
 
 The repository keeps the tasks from its last read or write together with the file's last-write time and size,
 and reads the file only when they changed (another instance wrote, or someone edited the file).
-Details and the correctness conditions are in [persistence.md](persistence.md#snapshot).
+This historical cache was later removed because timestamp and size do not prove content equality;
+see [current persistence guarantees](persistence.md#external-edits-and-deployment-assumptions).
 
 ### Effect
 
@@ -237,14 +274,15 @@ rewrites the whole file under one lock. That is the limit of this storage, not o
 
 - The automated tests run the API in-process. Network latency and the Docker network are not included.
 - The JSON storage results depend strongly on the file system and the antivirus. On Linux in Docker the
-  scan cost does not apply; on a Windows laptop the write margin to the limit is about 2.5×.
+  same antivirus scan cost need not apply; the historical Windows write margin was about 2.5×.
+  The current reload-every-operation measurements above exceed the budget for writes.
 - The test client and the API run on the same machine and compete for the CPU.
 - Results depend on the hardware. The numbers above come from a single developer laptop.
 - Container CPU limits (for example `docker run --cpus`) were not measured. With strong limits,
   especially the first request after start will be slower.
 
-## Conclusion
+## Historical conclusion (superseded by the current results above)
 
-The API meets the 500 ms requirement with a large margin, both before and after the optimization.
+At that time the API met the 500 ms requirement with a large margin, both before and after the optimization.
 The requirement is now enforced by automated load tests and monitored at runtime through the request log.
 Asynchronous log writing removed the main source of latency spikes without changing what is logged.

@@ -169,6 +169,16 @@ public sealed partial class OpenApiDocumentTests : IClassFixture<OpenApiTestFact
 
     #region Typy a struktura
 
+    [Theory]
+    [InlineData("CreateTodoItemRequest")]
+    [InlineData("UpdateTodoItemRequest")]
+    public async Task OptionalDueDate_SchemaAllowsStringAndNull(string requestType)
+    {
+        var schema = (await LoadDocumentAsync()).Components!.Schemas![requestType].Properties!["dueAtUtc"];
+        Assert.Equal(JsonSchemaType.String | JsonSchemaType.Null, schema.Type);
+        Assert.Equal("date-time", schema.Format);
+    }
+
     [Fact]
     public async Task Priority_IsDocumentedAsTheStringsTheApiSends()
     {

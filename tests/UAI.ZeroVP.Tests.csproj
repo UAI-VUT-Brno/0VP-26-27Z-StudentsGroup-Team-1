@@ -29,4 +29,9 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Remove="ProcessWorker/**/*.cs" />
+    <ProjectReference Include="ProcessWorker/UAI.ZeroVP.ProcessWorker.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
 </Project>

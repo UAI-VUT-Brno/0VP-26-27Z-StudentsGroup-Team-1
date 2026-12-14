@@ -103,3 +103,20 @@ To get one file per instance instead, give each instance its own `PersistentLogg
 | `OpenApiDocumentTests` | `X-Instance-Id` is documented as a required header of every response, and real responses send it |
 
 The shared log file is not covered by an automated test: two API hosts inside one test process share Serilog's static logger, so such a test would not show what happens with separate processes. It was checked by hand with `scripts/run-instances.sh`.
+
+## Storage reliability assumptions
+
+Use cooperating processes on one host and local NTFS/ext4 storage (including local
+Docker volumes) with functioning locks and atomic same-directory rename. Network
+filesystems and distributed mounts are outside the supported model. Every operation
+reads the actual JSON; manual editors must stop all instances or hold the same lock.
+Never remove the lock file while instances run. Success means a complete replacement
+visible to the next reader, without a verified host/power-loss durability claim.
+Corruption triggers unique backup-and-reset recovery. See [persistence.md](persistence.md).
+
+`/health` verifies a repository read and may initialize/reset missing/corrupt storage.
+It does not prove write access, free disk space, backup validity, rate limiter behavior,
+or durability. Its timeout cannot interrupt synchronous I/O.
+Enabled rate limiting requires positive `RateLimiting__PermitLimit` and
+`RateLimiting__WindowSeconds`; invalid values fail startup. Disabled limiting ignores
+these bounds.
