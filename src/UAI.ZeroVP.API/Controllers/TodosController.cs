@@ -213,6 +213,11 @@ public sealed class TodosController : ControllerBase
             return NotFoundTodo(id);
         }
 
+        if (entity.IsCompleted)
+        {
+            return Ok(entity.ToDto());
+        }
+
         var completed = entity.Complete(_timeProvider.GetUtcNow());
 
         return await SaveAsync(completed, cancellationToken);

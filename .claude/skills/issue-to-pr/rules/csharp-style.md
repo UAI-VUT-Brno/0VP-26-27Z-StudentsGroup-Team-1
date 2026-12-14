@@ -11,15 +11,15 @@
 
 `.md` files use LF and 2-space indentation. `.json` and `.yml` files use 2-space indentation.
 
-Check only the files you changed:
+Verify the whole solution (the current solution passes this check):
 
 ```text
-dotnet format whitespace UAI.ZeroVP.sln --verify-no-changes --include <changed .cs files>
+dotnet format UAI.ZeroVP.sln --verify-no-changes --no-restore
 ```
 
-To fix the reported problems, run the same command without `--verify-no-changes`.
-
-The existing code does **not** pass `dotnet format` as a whole. Do not reformat files you did not otherwise change, and do not run the full `dotnet format`: its analyzer fixes can rewrite code.
+Verification does not edit files. Automatic formatting is a separate action: scope
+fixes to touched files with `--include <changed .cs files>` and inspect the diff.
+Do not apply broad analyzer fixes or reformat unrelated files.
 
 ## Language
 

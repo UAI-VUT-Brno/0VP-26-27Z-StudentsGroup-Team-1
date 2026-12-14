@@ -71,7 +71,7 @@ What the generator cannot read from the code is added by three transformers in `
 |---|---|
 | `HealthCheckDocumentTransformer` | Adds `GET /health`. `MapHealthChecks` does not describe its endpoint for ApiExplorer, so it would be missing. |
 | `ResponsesOperationTransformer` | Removes the empty `application/json` that `[Produces]` adds to responses without a body (`204`) or with another content type (`500`), adds the `Location` header to `201` and the `X-Instance-Id` header to every response, and sorts responses by status code. |
-| `AssumeUtcDateTimeSchemaTransformer` | Sets `type: string` on `firstDueAtUtc`. The property has a custom JSON converter (a value without an offset is read as UTC), and the generator leaves out the type of such properties. |
+| `AssumeUtcDateTimeSchemaTransformer` | Sets `type: string` on required `firstDueAtUtc` and `type: [string, null]` on optional create/update `dueAtUtc`, all with `format: date-time`. The property has a custom JSON converter (a value without an offset is read as UTC), and the generator leaves out the type of such properties. |
 
 ## Pitfalls for maintainers
 
@@ -124,3 +124,15 @@ Run them with:
 ```bash
 dotnet test --filter "FullyQualifiedName~OpenApi"
 ```
+
+## Due dates and completion
+
+Create/update `dueAtUtc` accepts a date-time string or explicit null; omission is also
+allowed. PUT omission/null clears the date. `firstDueAtUtc` is required and rejects
+null, so its schema remains a non-null date-time string despite its nullable CLR type.
+Tests compare these schemas and real HTTP acceptance.
+
+Repeated completion returns the already completed DTO without saving, advancing the
+version, or updating completion/audit time. Normal PUT still saves and increments the
+repository version, even when submitted values are unchanged. DELETE is unconditional;
+PUT version is optional and a stale supplied version returns 409.

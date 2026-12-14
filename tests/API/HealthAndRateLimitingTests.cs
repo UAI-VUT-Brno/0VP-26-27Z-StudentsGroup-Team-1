@@ -13,6 +13,39 @@ namespace UAI.ZeroVP.Tests.API;
 /// </summary>
 public sealed class HealthAndRateLimitingTests
 {
+    [Theory]
+    [InlineData(0, 10)]
+    [InlineData(-1, 10)]
+    [InlineData(10, 0)]
+    [InlineData(10, -1)]
+    public void RateLimit_InvalidEnabledSettings_FailsStartup(int permitLimit, int windowSeconds)
+    {
+        using var factory = new ApiTestFactory().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("RateLimiting:Enabled", "true");
+            builder.UseSetting("RateLimiting:PermitLimit", permitLimit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            builder.UseSetting("RateLimiting:WindowSeconds", windowSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        });
+
+        var exception = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+        Assert.Contains("RateLimiting:PermitLimit", exception.Message);
+        Assert.Contains("RateLimiting:WindowSeconds", exception.Message);
+    }
+
+    [Fact]
+    public async Task RateLimit_DisabledWithInvalidSettings_StartsAndServesRequests()
+    {
+        using var factory = new ApiTestFactory().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("RateLimiting:Enabled", "false");
+            builder.UseSetting("RateLimiting:PermitLimit", "0");
+            builder.UseSetting("RateLimiting:WindowSeconds", "-1");
+        });
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/api/todos");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     [Fact]
     public async Task Health_WorkingStorage_ReturnsHealthy()
     {

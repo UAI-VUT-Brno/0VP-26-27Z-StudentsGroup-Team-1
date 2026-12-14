@@ -190,7 +190,7 @@ Invoke-WebRequest http://localhost:5001/health -UseBasicParsing
 ```
 
 A healthy API returns HTTP `200 OK` with the text `Healthy`. The check also reads the task storage
-(lock and read of `todos.json`, at most 3 seconds). When the volume is unavailable or the file cannot be
+(lock and read of `todos.json`, requested timeout 3 seconds; synchronous filesystem I/O cannot be forcibly interrupted). When the volume is unavailable or the file cannot be
 locked or read, `/health` returns `503 Service Unavailable` with `Unhealthy`, and Docker marks the container
 `unhealthy` after three failed checks. The cause is written to the instance log.
 
@@ -213,3 +213,19 @@ ASP.NET Core maps double underscores (`__`) in environment-variable names to nes
 Rate limiting uses its defaults from `appsettings.json` (300 requests per client IP address in 10 seconds,
 per instance). It can be changed with `RateLimiting__Enabled`, `RateLimiting__PermitLimit` and
 `RateLimiting__WindowSeconds`.
+## Storage reliability assumptions
+
+Use cooperating processes on one host and local NTFS/ext4 storage (including local
+Docker volumes) with functioning locks and atomic same-directory rename. Network
+filesystems and distributed mounts are outside the supported model. Every operation
+reads the actual JSON; manual editors must stop all instances or hold the same lock.
+Never remove the lock file while instances run. Success means a complete replacement
+visible to the next reader, without a verified host/power-loss durability claim.
+Corruption triggers unique backup-and-reset recovery. See [persistence.md](persistence.md).
+
+`/health` verifies a repository read and may initialize/reset missing/corrupt storage.
+It does not prove write access, free disk space, backup validity, rate limiter behavior,
+or durability. Its timeout cannot interrupt synchronous I/O.
+Enabled rate limiting requires positive `RateLimiting__PermitLimit` and
+`RateLimiting__WindowSeconds`; invalid values fail startup. Disabled limiting ignores
+these bounds.

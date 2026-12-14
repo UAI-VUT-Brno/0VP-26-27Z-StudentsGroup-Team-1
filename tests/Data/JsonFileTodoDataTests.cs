@@ -149,7 +149,7 @@ public sealed class JsonFileTodoDataTests : IDisposable
             await host.StartAsync();
             var repository = host.Services.GetRequiredService<ITodoRepository>();
             await repository.AddRangeAsync([kept, deleted]);
-            kept = kept with { IsCompleted = true };
+            kept = kept.Complete(kept.CreatedAtUtc);
             await repository.UpdateAsync(kept);
             await repository.DeleteAsync(deleted.Id);
             await host.StopAsync();

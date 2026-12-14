@@ -94,6 +94,8 @@ public sealed class JsonFileTodoStoreTests : IDisposable
 
         Assert.Equal("Starý úkol", loaded.Title);
         Assert.Null(loaded.UserId);
+        Assert.Equal(0, loaded.Version);
+        Assert.Equal(default, loaded.UpdatedAtUtc);
     }
 
     [Fact]
@@ -177,6 +179,37 @@ public sealed class JsonFileTodoStoreTests : IDisposable
     #region Poškozený soubor
 
     [Theory]
+    [InlineData("\"priority\":99", "priority")]
+    [InlineData("\"version\":-1", "version")]
+    [InlineData("\"title\":\"   \"", "title")]
+    [InlineData("\"isCompleted\":true", "completedAtUtc")]
+    [InlineData("\"completedAtUtc\":\"2026-10-26T12:00:00Z\"", "isCompleted")]
+    public void Load_InvalidPersistedRecord_BacksUpAndReportsReason(string field, string reason)
+    {
+        WriteFile("[{\"id\":\"0f8fad5b-d9cb-469f-a165-70867728950e\",\"title\":\"Úkol\",\"createdAtUtc\":\"2026-10-26T12:00:00Z\"," + field + "}]");
+        var original = File.ReadAllText(FilePath);
+
+        Assert.Null(CreateStore().Load());
+
+        Assert.Contains(reason, _logger.LatestRecord.Message, StringComparison.Ordinal);
+        Assert.Equal(original, File.ReadAllText(Assert.Single(Directory.GetFiles(_directory, "*.corrupt-*"))));
+    }
+
+    [Fact]
+    public void Load_TwoCorruptFilesAtSameTime_PreservesBothOriginals()
+    {
+        var store = CreateStore();
+        WriteFile("{ první");
+        Assert.Null(store.Load());
+        WriteFile("{ druhý");
+        Assert.Null(store.Load());
+
+        var backups = Directory.GetFiles(_directory, "*.corrupt-*");
+        Assert.Equal(2, backups.Length);
+        Assert.Equal(new[] { "{ druhý", "{ první" }.Order(), backups.Select(File.ReadAllText).Order());
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("{ tohle není JSON")]
     [InlineData("null")]
@@ -217,7 +250,7 @@ public sealed class JsonFileTodoStoreTests : IDisposable
         store.Load();
         store.Save([CreateItem()]);
 
-        var backupPath = FilePath + ".corrupt-20261026T120000Z";
+        var backupPath = Assert.Single(Directory.GetFiles(_directory, "todos.json.corrupt-20261026T120000Z-*"));
         Assert.Equal("{ poškozeno", File.ReadAllText(backupPath));
         Assert.Single(store.Load()!);
         Assert.Contains(backupPath, _logger.Collector.GetSnapshot().Single(r => r.Level == LogLevel.Error).Message);

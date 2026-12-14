@@ -116,29 +116,42 @@ public sealed class JsonFileTodoStore
     /// </summary>
     private static List<TodoItem> Deserialize(string json)
     {
-        var items = JsonSerializer.Deserialize<List<TodoItem?>>(json, SerializerOptions)
+        var items = JsonSerializer.Deserialize<List<TodoItem>>(json, SerializerOptions)
             ?? throw new JsonException("The file contains null instead of a list of tasks.");
 
-        if (items.Contains(null))
+        if (items.Any(item => item is null))
         {
             throw new JsonException("The list of tasks contains null.");
         }
 
-        var duplicateId = items.GroupBy(item => item!.Id).FirstOrDefault(group => group.Count() > 1)?.Key;
+        var duplicateId = items.GroupBy(item => item.Id).FirstOrDefault(group => group.Count() > 1)?.Key;
         if (duplicateId is not null)
         {
             throw new JsonException($"The list of tasks contains the ID {duplicateId} more than once.");
         }
 
-        return items!;
+        foreach (var task in items)
+        {
+            var reason = !Enum.IsDefined(task.Priority) ? "priority is undefined"
+                : task.Version < 0 ? "version is negative"
+                : string.IsNullOrWhiteSpace(task.Title) ? "title is blank"
+                : task.IsCompleted != task.CompletedAtUtc.HasValue ? "isCompleted and completedAtUtc disagree"
+                : null;
+            if (reason is not null)
+            {
+                throw new JsonException($"Task {task.Id}: {reason}.");
+            }
+        }
+
+        return items;
     }
 
-    /// <summary>Přejmenuje poškozený soubor na <c>todos.json.corrupt-20261026T120000Z</c> a vrátí novou cestu.</summary>
+    /// <summary>Přejmenuje poškozený soubor na <c>todos.json.corrupt-20261026T120000Z-unique</c> a vrátí novou cestu.</summary>
     private string BackupCorruptedFile()
     {
         var timestamp = _timeProvider.GetUtcNow().ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
-        var backupPath = $"{_filePath}.corrupt-{timestamp}";
-        File.Move(_filePath, backupPath, overwrite: true);
+        var backupPath = $"{_filePath}.corrupt-{timestamp}-{Guid.NewGuid():N}";
+        File.Move(_filePath, backupPath);
         return backupPath;
     }
 }

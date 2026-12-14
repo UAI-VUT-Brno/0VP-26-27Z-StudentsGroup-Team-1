@@ -30,9 +30,6 @@ public sealed class JsonFileTodoRepository : ITodoRepository
     // Požadavky uvnitř jednoho procesu se řadí tady a na zámek souboru nečekají ve smyčce.
     private readonly SemaphoreSlim _processLock = new(1, 1);
 
-    // Úkoly z posledního čtení nebo zápisu této instance. Čte a mění se jen pod _processLock.
-    private Snapshot? _snapshot;
-
     /// <summary>Vytvoří úložiště nad souborem, se kterým pracuje <paramref name="store"/>.</summary>
     /// <param name="store">Čtení a zápis souboru s úkoly.</param>
     /// <param name="storageOptions">Nastavení souboru – z něj se bere čekání na zámek.</param>
@@ -98,15 +95,6 @@ public sealed class JsonFileTodoRepository : ITodoRepository
     /// Zamkne soubor, načte z něj úkoly, provede nad nimi operaci a po zápisu soubor uloží.
     /// Chybějící nebo poškozený soubor se uloží i po čtení – jinak by každé čtení
     /// vložilo nová ukázková data s jinými identifikátory.
-    /// <para>
-    /// Soubor se znovu nečte, když ho od posledního přístupu této instance nikdo nezměnil.
-    /// Na Windows totiž antivir prohledá čerstvě zapsaný soubor při otevření a jedno čtení
-    /// pak trvá 5–10 ms; pod zátěží se tím fronta na zámek natáhne až nad 500 ms.
-    /// Změnu (zápis jiné instance i ruční úpravu) instance pozná podle času poslední změny
-    /// a velikosti <c>todos.json</c>. Kontroluje se pod zámkem souboru, takže se mezi kontrolou
-    /// a operací nic nezmění. Předpokladem je souborový systém s časem změny aspoň na milisekundy
-    /// (NTFS, ext4, svazky Dockeru), ne FAT.
-    /// </para>
     /// </summary>
     private async Task<T> ExecuteAsync<T>(Func<InMemoryTodoRepository, Task<T>> operation, bool isWrite, CancellationToken cancellationToken)
     {
@@ -117,10 +105,9 @@ public sealed class JsonFileTodoRepository : ITodoRepository
         {
             await using var fileLock = await AcquireFileLockAsync(cancellationToken);
 
-            var fileState = FileState.Of(_store.FilePath);
-            var loaded = LoadFromSnapshotOrFile(fileState);
+            var loaded = _store.Load();
 
-            // Úložiště v paměti si úkoly zkopíruje, takže operace snímek nezmění – ani když selže.
+            // Operace pracuje s vlastní kopií; neúspěšný zápis nezmění uložená data.
             var repository = new InMemoryTodoRepository(_options, _timeProvider, loaded);
 
             var result = await operation(repository);
@@ -128,7 +115,7 @@ public sealed class JsonFileTodoRepository : ITodoRepository
             if (isWrite || loaded is null)
             {
                 var items = await repository.GetAllAsync(cancellationToken: CancellationToken.None);
-                SaveAndRememberSnapshot(items, fileState);
+                _store.Save(items);
             }
 
             return result;
@@ -136,70 +123,6 @@ public sealed class JsonFileTodoRepository : ITodoRepository
         finally
         {
             _processLock.Release();
-        }
-    }
-
-    /// <summary>
-    /// Vrátí úkoly ze snímku, pokud se soubor od posledního přístupu této instance nezměnil;
-    /// jinak je přečte ze souboru a zapamatuje si je jako nový snímek.
-    /// Mění <c>_snapshot</c>, proto se smí volat jen pod <c>_processLock</c> a zámkem souboru.
-    /// </summary>
-    /// <param name="fileState">Stav souboru zjištěný pod zámkem souboru.</param>
-    /// <returns>Úkoly, nebo <c>null</c>, pokud soubor neexistuje nebo je poškozený.</returns>
-    private IReadOnlyList<TodoItem>? LoadFromSnapshotOrFile(FileState fileState)
-    {
-        if (_snapshot is { } snapshot && snapshot.FileState == fileState)
-        {
-            return snapshot.Items;
-        }
-
-        var loaded = _store.Load();
-        _snapshot = loaded is null ? null : new Snapshot(fileState, loaded);
-        return loaded;
-    }
-
-    /// <summary>
-    /// Uloží úkoly do souboru a zapamatuje si je jako nový snímek. Starý snímek se zahodí ještě
-    /// před zápisem, aby po neúspěšném uložení další operace soubor znovu přečetla a nespoléhala
-    /// na snímek, který už nemusí platit.
-    /// Mění <c>_snapshot</c>, proto se smí volat jen pod <c>_processLock</c> a zámkem souboru.
-    /// </summary>
-    /// <param name="items">Všechny úkoly po provedení operace.</param>
-    /// <param name="fileState">Stav souboru před uložením – nový snímek musí mít novější čas změny.</param>
-    private void SaveAndRememberSnapshot(IReadOnlyList<TodoItem> items, FileState fileState)
-    {
-        _snapshot = null;
-        _store.Save(items);
-        _snapshot = new Snapshot(EnsureNewerThan(fileState), items);
-    }
-
-    /// <summary>
-    /// Vrátí stav právě uloženého souboru. Kdyby měl stejný čas změny jako soubor před zápisem
-    /// (dva zápisy v jednom tiku hodin souborového systému), posune čas o milisekundu dopředu –
-    /// jinak by jiná instance se starým snímkem změnu nepoznala, kdyby se shodovala i velikost.
-    /// </summary>
-    private FileState EnsureNewerThan(FileState previous)
-    {
-        var saved = FileState.Of(_store.FilePath);
-        if (previous.Exists && saved.LastWriteTimeUtc <= previous.LastWriteTimeUtc)
-        {
-            File.SetLastWriteTimeUtc(_store.FilePath, previous.LastWriteTimeUtc.AddMilliseconds(1));
-            saved = FileState.Of(_store.FilePath);
-        }
-
-        return saved;
-    }
-
-    /// <summary>Úkoly, jak je tato instance naposledy viděla, a stav souboru, ke kterému patří.</summary>
-    private sealed record Snapshot(FileState FileState, IReadOnlyList<TodoItem> Items);
-
-    /// <summary>Čas poslední změny a velikost souboru; každý zápis změní aspoň čas.</summary>
-    private readonly record struct FileState(bool Exists, DateTime LastWriteTimeUtc, long Length)
-    {
-        public static FileState Of(string path)
-        {
-            var file = new FileInfo(path);
-            return file.Exists ? new FileState(true, file.LastWriteTimeUtc, file.Length) : default;
         }
     }
 
@@ -222,20 +145,30 @@ public sealed class JsonFileTodoRepository : ITodoRepository
 
         while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 return new FileStream(_lockFilePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             }
-            catch (IOException) when (waiting.Elapsed < _lockTimeout)
+            catch (IOException exception) when (IsLockContention(exception) && waiting.Elapsed < _lockTimeout)
             {
                 // Soubor drží jiná instance – chvíli počkáme a zkusíme to znovu.
                 await Task.Delay(LockRetryDelay, cancellationToken);
             }
-            catch (IOException exception)
+            catch (IOException exception) when (IsLockContention(exception))
             {
                 throw new TimeoutException(
                     $"Soubor {_lockFilePath} se nepodařilo zamknout do {_lockTimeout.TotalSeconds} s.", exception);
             }
         }
+    }
+
+    /// <summary>Opakuje jen chyby sdílení na Windows a EAGAIN/EWOULDBLOCK na Linuxu.</summary>
+    internal static bool IsLockContention(IOException exception)
+    {
+        var error = exception.HResult;
+        return OperatingSystem.IsWindows()
+            ? error is unchecked((int)0x80070020) or unchecked((int)0x80070021)
+            : OperatingSystem.IsLinux() && error == 11;
     }
 }
