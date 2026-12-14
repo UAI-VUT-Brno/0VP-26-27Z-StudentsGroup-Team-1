@@ -78,7 +78,8 @@ public static class DataServiceCollectionExtensions
             sp.GetService<TimeProvider>()));
         services.AddSingleton<ITodoRepository>(sp => new InMemoryTodoRepository(
             sp.GetRequiredService<JsonFileTodoRepository>(),
-            CreateInitialItems(sp)));
+            CreateInitialItems(sp),
+            sp.GetService<ILogger<InMemoryTodoRepository>>()));
 
         return services;
     }

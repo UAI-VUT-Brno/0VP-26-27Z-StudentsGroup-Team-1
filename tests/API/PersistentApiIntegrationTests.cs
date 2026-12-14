@@ -26,6 +26,17 @@ public sealed class PersistentApiIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Start_LoadsTheFileBeforeTheFirstRequest()
+    {
+        // Program.cs vytvoří repozitář hned po startu, takže soubor vznikne bez jediného požadavku.
+        await using var factory = CreateFactory("api-start");
+
+        _ = factory.Services;
+
+        Assert.True(File.Exists(StorageFilePath));
+    }
+
+    [Fact]
     public async Task CreateTodo_NewHostUsingSameFile_LoadsPersistedTodo()
     {
         Guid createdId;

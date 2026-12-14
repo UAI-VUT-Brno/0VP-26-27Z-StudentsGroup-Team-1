@@ -1,4 +1,6 @@
-﻿using UAI.ZeroVP.Data.Abstractions;
+﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.JsonFile;
 
@@ -11,7 +13,8 @@ namespace UAI.ZeroVP.Data.InMemory;
 /// that all running instances of the API share:
 /// </para>
 /// <list type="number">
-/// <item><b>Start</b> – the constructor loads the tasks from the file.</item>
+/// <item><b>Start</b> – the constructor loads the tasks from the file. The API creates the repository
+/// right after it starts (see <c>Program.cs</c>), so this happens when the app starts.</item>
 /// <item><b>Every operation</b> – locks the file, loads it again (another instance may have
 /// changed it in the meantime), works with the tasks in memory and, if something changed,
 /// saves them right away. A crash therefore loses nothing that was already saved.</item>
@@ -33,6 +36,9 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
 
     // Where the tasks are saved, or null when they live only in memory.
     private readonly JsonFileTodoRepository? _json;
+
+    // Writes one line when the tasks are loaded at start and one when they are saved at shutdown.
+    private readonly ILogger<InMemoryTodoRepository> _logger = NullLogger<InMemoryTodoRepository>.Instance;
 
     /// <summary>Creates an empty repository that keeps the tasks only in memory.</summary>
     public InMemoryTodoRepository()
@@ -57,12 +63,17 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
     /// The tasks to start with when the file does not exist yet (the first start) or is broken,
     /// for example the sample data. They are saved right away, so every instance starts with the same tasks.
     /// </param>
-    public InMemoryTodoRepository(JsonFileTodoRepository json, IEnumerable<TodoItem> initialItems)
+    /// <param name="logger">Logs the start and the shutdown; optional.</param>
+    public InMemoryTodoRepository(
+        JsonFileTodoRepository json,
+        IEnumerable<TodoItem> initialItems,
+        ILogger<InMemoryTodoRepository>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(json);
         ArgumentNullException.ThrowIfNull(initialItems);
 
         _json = json;
+        _logger = logger ?? NullLogger<InMemoryTodoRepository>.Instance;
 
         using (json.LockFile())
         {
@@ -77,6 +88,8 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
                 json.Save(_items.Values);
             }
         }
+
+        _logger.LogInformation("Started with {Count} tasks from {FilePath}.", _items.Count, json.FilePath);
     }
 
     /// <inheritdoc />
@@ -263,6 +276,8 @@ public sealed class InMemoryTodoRepository : ITodoRepository, IDisposable
                 ReloadFromFile();
                 SaveToFile();
             }
+
+            _logger.LogInformation("Saved {Count} tasks to {FilePath} on shutdown.", _items.Count, _json.FilePath);
         }
         finally
         {

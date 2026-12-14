@@ -314,6 +314,23 @@ public sealed class SharedJsonFileTests : IDisposable
     }
 
     [Fact]
+    public async Task StartAndShutdown_AreLogged()
+    {
+        var logger = new FakeLogger<InMemoryTodoRepository>();
+        var repository = new InMemoryTodoRepository(
+            new JsonFileTodoRepository(new JsonFileTodoOptions { FilePath = FilePath }, new FakeLogger<JsonFileTodoRepository>()),
+            initialItems: [],
+            logger);
+        await repository.AddAsync(CreateItem());
+
+        repository.Dispose();
+
+        var messages = logger.Collector.GetSnapshot().Select(record => record.Message).ToList();
+        Assert.Equal($"Started with 0 tasks from {FilePath}.", messages[0]);
+        Assert.Equal($"Saved 1 tasks to {FilePath} on shutdown.", messages[^1]);
+    }
+
+    [Fact]
     public void Dispose_WithoutFile_DoesNotCreateOne()
     {
         new InMemoryTodoRepository([CreateItem()]).Dispose();
