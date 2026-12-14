@@ -1,7 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\UAI.ZeroVP.DTO\UAI.ZeroVP.DTO.csproj" />
     <InternalsVisibleTo Include="UAI.ZeroVP.Tests" />
   </ItemGroup>
 

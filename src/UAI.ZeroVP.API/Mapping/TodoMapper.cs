@@ -17,7 +17,7 @@ public static class TodoMapper
         UserId = entity.UserId,
         Title = entity.Title,
         Description = entity.Description,
-        Priority = entity.Priority,
+        Priority = entity.Priority.ToDto(),
         IsCompleted = entity.IsCompleted,
         DueAtUtc = entity.DueAtUtc,
         CreatedAtUtc = entity.CreatedAtUtc,
@@ -34,7 +34,7 @@ public static class TodoMapper
         UserId = request.UserId.Trim(),
         Title = request.Title.Trim(),
         Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
-        Priority = request.Priority,
+        Priority = request.Priority.ToEntity(),
         IsCompleted = false,
         DueAtUtc = request.DueAtUtc?.ToUniversalTime(),
         CreatedAtUtc = nowUtc,
@@ -79,10 +79,33 @@ public static class TodoMapper
         var edited = entity.Edit(
             request.Title.Trim(),
             string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
-            request.Priority,
+            request.Priority.ToEntity(),
             request.DueAtUtc?.ToUniversalTime(),
             nowUtc);
 
         return request.IsCompleted ? edited.Complete(nowUtc) : edited.Reopen(nowUtc);
     }
+
+    /// <summary>
+    /// Převede prioritu entity na prioritu v kontraktu API. Převod je výslovný, ne přetypováním,
+    /// aby nová hodnota v jednom výčtu bez odpovídající hodnoty v druhém neprošla bez povšimnutí.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Priorita nemá v kontraktu API odpovídající hodnotu.</exception>
+    public static TodoPriority ToDto(this TodoItemPriority priority) => priority switch
+    {
+        TodoItemPriority.Low => TodoPriority.Low,
+        TodoItemPriority.Normal => TodoPriority.Normal,
+        TodoItemPriority.High => TodoPriority.High,
+        _ => throw new ArgumentOutOfRangeException(nameof(priority), priority, "Neznámá priorita úkolu.")
+    };
+
+    /// <summary>Převede prioritu z kontraktu API na prioritu entity. Viz <see cref="ToDto(TodoItemPriority)"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Priorita nemá v datové vrstvě odpovídající hodnotu.</exception>
+    public static TodoItemPriority ToEntity(this TodoPriority priority) => priority switch
+    {
+        TodoPriority.Low => TodoItemPriority.Low,
+        TodoPriority.Normal => TodoItemPriority.Normal,
+        TodoPriority.High => TodoItemPriority.High,
+        _ => throw new ArgumentOutOfRangeException(nameof(priority), priority, "Neznámá priorita úkolu.")
+    };
 }

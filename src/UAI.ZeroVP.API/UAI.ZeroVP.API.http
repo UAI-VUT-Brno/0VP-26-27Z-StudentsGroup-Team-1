@@ -75,6 +75,35 @@ Content-Type: application/json
 }
 
 
+### Dokončení úkolu – {id} nahraďte identifikátorem z odpovědi na "Nový úkol"
+PATCH {{UAI.ZeroVP.API_HostAddress}}/api/todos/{id}
+Content-Type: application/json
+
+{
+  "isCompleted": true
+}
+
+### Dokončení jen v načtené verzi – If-Match je ETag z předchozí odpovědi, jinak 412
+PATCH {{UAI.ZeroVP.API_HostAddress}}/api/todos/{id}
+Content-Type: application/json
+If-Match: "0"
+
+{
+  "isCompleted": true
+}
+
+### Smazání jen v načtené verzi – po jiné změně vrátí 412 a úkol zůstane
+DELETE {{UAI.ZeroVP.API_HostAddress}}/api/todos/{id}
+If-Match: "1"
+
+### Znovu otevření úkolu – smaže completedAtUtc
+PATCH {{UAI.ZeroVP.API_HostAddress}}/api/todos/{id}
+Content-Type: application/json
+
+{
+  "isCompleted": false
+}
+
 ### Neexistující úkol – vrátí 404 s ProblemDetails
 GET {{UAI.ZeroVP.API_HostAddress}}/api/todos/00000000-0000-0000-0000-000000000000
 Accept: application/json

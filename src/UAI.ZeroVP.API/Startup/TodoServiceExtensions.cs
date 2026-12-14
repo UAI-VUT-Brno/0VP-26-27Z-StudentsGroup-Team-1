@@ -190,6 +190,8 @@ public static class TodoServiceExtensions
             // typ data s vlastním převodníkem JSON.
             options.AddDocumentTransformer<HealthCheckDocumentTransformer>();
             options.AddOperationTransformer<ResponsesOperationTransformer>();
+            options.AddOperationTransformer<DeprecatedOperationTransformer>();
+            options.AddOperationTransformer<ConditionalRequestsOperationTransformer>();
             options.AddSchemaTransformer<AssumeUtcDateTimeSchemaTransformer>();
         });
 

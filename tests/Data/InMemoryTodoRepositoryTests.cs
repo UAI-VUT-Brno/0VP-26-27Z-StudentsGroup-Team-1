@@ -1,8 +1,6 @@
-﻿using Microsoft.Extensions.Time.Testing;
-using UAI.ZeroVP.Data.Abstractions;
+﻿using UAI.ZeroVP.Data.Abstractions;
 using UAI.ZeroVP.Data.Entities;
 using UAI.ZeroVP.Data.InMemory;
-using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Tests.Data;
 
@@ -15,12 +13,11 @@ public sealed class InMemoryTodoRepositoryTests
     private static readonly DateTimeOffset Now = new(2026, 9, 1, 12, 0, 0, TimeSpan.Zero);
 
     /// <summary>Prázdné úložiště – většina testů si data vkládá sama.</summary>
-    private static InMemoryTodoRepository CreateEmptyRepository() =>
-        new(new InMemoryTodoOptions { SeedSampleData = false });
+    private static InMemoryTodoRepository CreateEmptyRepository() => new();
 
     private static TodoItem CreateItem(
         string title = "Úkol",
-        TodoPriority priority = TodoPriority.Normal,
+        TodoItemPriority priority = TodoItemPriority.Normal,
         bool isCompleted = false,
         DateTimeOffset? createdAtUtc = null,
         DateTimeOffset? dueAtUtc = null,
@@ -36,41 +33,24 @@ public sealed class InMemoryTodoRepositoryTests
             UpdatedAtUtc = createdAtUtc ?? Now
         };
 
-    #region Ukázková data
+    #region Počáteční úkoly
 
     [Fact]
-    public async Task Constructor_SeedEnabled_AddsFourSampleItems()
+    public async Task Constructor_WithoutItems_IsEmpty()
     {
-        var repository = new InMemoryTodoRepository(new InMemoryTodoOptions { SeedSampleData = true });
-
-        Assert.Equal(4, await repository.CountAsync());
-    }
-
-    [Fact]
-    public async Task Constructor_WithoutOptions_SeedsByDefault()
-    {
-        var repository = new InMemoryTodoRepository();
-
-        Assert.Equal(4, await repository.CountAsync());
-    }
-
-    [Fact]
-    public async Task Constructor_SeedDisabled_IsEmpty()
-    {
+        // Úložiště samo nic nevkládá; ukázková data dostane jako počáteční úkoly (TodoSampleDataTests).
         var repository = CreateEmptyRepository();
 
         Assert.Equal(0, await repository.CountAsync());
     }
 
     [Fact]
-    public async Task Constructor_InitialItems_StoresThemInsteadOfSampleData()
+    public async Task Constructor_InitialItems_StoresThem()
     {
         var first = CreateItem("První");
         var second = CreateItem("Druhý", dueAtUtc: Now.AddDays(1));
 
-        var repository = new InMemoryTodoRepository(
-            new InMemoryTodoOptions { SeedSampleData = true },
-            initialItems: [first, second]);
+        var repository = new InMemoryTodoRepository(initialItems: [first, second]);
 
         var items = await repository.GetAllAsync();
         Assert.Equal(2, items.Count);
@@ -81,9 +61,7 @@ public sealed class InMemoryTodoRepositoryTests
     public async Task Constructor_EmptyInitialItems_DoesNotSeed()
     {
         // Prázdný soubor z minulého běhu znamená "uživatel vše smazal", ne "začni od nuly".
-        var repository = new InMemoryTodoRepository(
-            new InMemoryTodoOptions { SeedSampleData = true },
-            initialItems: []);
+        var repository = new InMemoryTodoRepository(initialItems: []);
 
         Assert.Equal(0, await repository.CountAsync());
     }
@@ -97,29 +75,6 @@ public sealed class InMemoryTodoRepositoryTests
         var changed = item with { Title = "Změněno zvenčí" };
 
         Assert.Equal("Původní název", (await repository.GetByIdAsync(item.Id))!.Title);
-    }
-
-    [Fact]
-    public async Task Constructor_Seed_UsesInjectedTimeProvider()
-    {
-        var timeProvider = new FakeTimeProvider(Now);
-
-        var repository = new InMemoryTodoRepository(new InMemoryTodoOptions(), timeProvider);
-
-        // Ukázkové úkoly vznikly "v minulosti" vůči podvrženému času, ne vůči skutečným hodinám.
-        var items = await repository.GetAllAsync();
-        Assert.All(items, item => Assert.InRange(item.CreatedAtUtc, Now.AddDays(-2), Now));
-    }
-
-    [Fact]
-    public async Task Constructor_Seed_CompletedItemsHaveCompletionTime()
-    {
-        var repository = new InMemoryTodoRepository();
-
-        var items = await repository.GetAllAsync();
-
-        Assert.Contains(items, item => item.IsCompleted);
-        Assert.All(items, item => Assert.Equal(item.IsCompleted, item.CompletedAtUtc is not null));
     }
 
     #endregion
@@ -407,10 +362,10 @@ public sealed class InMemoryTodoRepositoryTests
         var repository = CreateEmptyRepository();
 
         // Vkládá se záměrně v "nesprávném" pořadí, aby řazení nemohlo projít náhodou.
-        await repository.AddAsync(CreateItem("Low", TodoPriority.Low, createdAtUtc: Now.AddHours(-3)));
-        await repository.AddAsync(CreateItem("High novější", TodoPriority.High, createdAtUtc: Now.AddHours(-1)));
-        await repository.AddAsync(CreateItem("Normal", TodoPriority.Normal, createdAtUtc: Now.AddHours(-4)));
-        await repository.AddAsync(CreateItem("High starší", TodoPriority.High, createdAtUtc: Now.AddHours(-2)));
+        await repository.AddAsync(CreateItem("Low", TodoItemPriority.Low, createdAtUtc: Now.AddHours(-3)));
+        await repository.AddAsync(CreateItem("High novější", TodoItemPriority.High, createdAtUtc: Now.AddHours(-1)));
+        await repository.AddAsync(CreateItem("Normal", TodoItemPriority.Normal, createdAtUtc: Now.AddHours(-4)));
+        await repository.AddAsync(CreateItem("High starší", TodoItemPriority.High, createdAtUtc: Now.AddHours(-2)));
 
         var titles = (await repository.GetAllAsync()).Select(item => item.Title);
 
@@ -440,13 +395,13 @@ public sealed class InMemoryTodoRepositoryTests
         var item = CreateItem("Původní");
         await repository.AddAsync(item);
 
-        item = item with { Title = "Nový název", Priority = TodoPriority.High };
+        item = item with { Title = "Nový název", Priority = TodoItemPriority.High };
         var updated = await repository.UpdateAsync(item);
 
         Assert.NotNull(updated);
         var stored = await repository.GetByIdAsync(item.Id);
         Assert.Equal("Nový název", stored!.Title);
-        Assert.Equal(TodoPriority.High, stored.Priority);
+        Assert.Equal(TodoItemPriority.High, stored.Priority);
     }
 
     [Fact]
@@ -643,6 +598,40 @@ public sealed class InMemoryTodoRepositoryTests
     }
 
     [Fact]
+    public async Task DeleteAsync_ExpectedVersionMatches_DeletesItem()
+    {
+        var repository = CreateEmptyRepository();
+        var item = await repository.AddAsync(CreateItem());
+
+        Assert.True(await repository.DeleteAsync(item.Id, expectedVersion: item.Version));
+
+        Assert.Null(await repository.GetByIdAsync(item.Id));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_StaleExpectedVersion_ThrowsAndKeepsItem()
+    {
+        var repository = CreateEmptyRepository();
+        var item = await repository.AddAsync(CreateItem());
+        var changed = await repository.UpdateAsync(item with { Title = "Cizí změna" });
+
+        var exception = await Assert.ThrowsAsync<TodoConcurrencyException>(
+            () => repository.DeleteAsync(item.Id, expectedVersion: item.Version));
+
+        Assert.Equal(item.Version, exception.ExpectedVersion);
+        Assert.Equal(changed!.Version, exception.ActualVersion);
+        Assert.NotNull(await repository.GetByIdAsync(item.Id));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_UnknownIdWithExpectedVersion_ReturnsFalse()
+    {
+        var repository = CreateEmptyRepository();
+
+        Assert.False(await repository.DeleteAsync(Guid.NewGuid(), expectedVersion: 0));
+    }
+
+    [Fact]
     public async Task CountAsync_ReflectsAddsAndDeletes()
     {
         var repository = CreateEmptyRepository();
@@ -666,7 +655,7 @@ public sealed class InMemoryTodoRepositoryTests
         { "Add", (repository, token) => repository.AddAsync(CreateItem(), token) },
         { "AddRange", (repository, token) => repository.AddRangeAsync([CreateItem()], token) },
         { "Update", (repository, token) => repository.UpdateAsync(CreateItem(), token) },
-        { "Delete", (repository, token) => repository.DeleteAsync(Guid.NewGuid(), token) },
+        { "Delete", (repository, token) => repository.DeleteAsync(Guid.NewGuid(), cancellationToken: token) },
         { "Count", (repository, token) => repository.CountAsync(token) }
     };
 

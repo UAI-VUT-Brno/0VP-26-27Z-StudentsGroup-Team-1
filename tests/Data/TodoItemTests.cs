@@ -1,5 +1,4 @@
 ﻿using UAI.ZeroVP.Data.Entities;
-using UAI.ZeroVP.DTO;
 
 namespace UAI.ZeroVP.Tests.Data;
 
@@ -18,7 +17,7 @@ public sealed class TodoItemTests
         UserId = "jan.novak",
         Title = "Napsat Dockerfile",
         Description = "Vícefázový build.",
-        Priority = TodoPriority.High,
+        Priority = TodoItemPriority.High,
         IsCompleted = true,
         DueAtUtc = CreatedAt.AddDays(7),
         CreatedAtUtc = CreatedAt,
@@ -87,7 +86,7 @@ public sealed class TodoItemTests
         {
             Title = "Změněný název",
             Description = null,
-            Priority = TodoPriority.Low,
+            Priority = TodoItemPriority.Low,
             IsCompleted = false,
             DueAtUtc = null,
             CompletedAtUtc = null,
@@ -96,7 +95,7 @@ public sealed class TodoItemTests
 
         Assert.Equal("Napsat Dockerfile", original.Title);
         Assert.Equal("Vícefázový build.", original.Description);
-        Assert.Equal(TodoPriority.High, original.Priority);
+        Assert.Equal(TodoItemPriority.High, original.Priority);
         Assert.True(original.IsCompleted);
         Assert.Equal(CreatedAt.AddDays(7), original.DueAtUtc);
         Assert.Equal(CreatedAt.AddHours(2), original.CompletedAtUtc);
@@ -129,7 +128,7 @@ public sealed class TodoItemTests
         UserId = "jan.novak",
         Title = "Napsat Dockerfile",
         Description = "Vícefázový build.",
-        Priority = TodoPriority.High,
+        Priority = TodoItemPriority.High,
         IsCompleted = false,
         DueAtUtc = CreatedAt.AddDays(7),
         CreatedAtUtc = CreatedAt,
@@ -199,11 +198,11 @@ public sealed class TodoItemTests
     [Fact]
     public void Edit_NewValues_SetsEditableFieldsAndUpdatedTime()
     {
-        var edited = CreateFullyPopulatedItem().Edit("Nový název", null, TodoPriority.Low, null, Now);
+        var edited = CreateFullyPopulatedItem().Edit("Nový název", null, TodoItemPriority.Low, null, Now);
 
         Assert.Equal("Nový název", edited.Title);
         Assert.Null(edited.Description);
-        Assert.Equal(TodoPriority.Low, edited.Priority);
+        Assert.Equal(TodoItemPriority.Low, edited.Priority);
         Assert.Null(edited.DueAtUtc);
         Assert.Equal(Now, edited.UpdatedAtUtc);
     }
@@ -213,7 +212,7 @@ public sealed class TodoItemTests
     {
         var original = CreateFullyPopulatedItem();
 
-        var edited = original.Edit("Nový název", null, TodoPriority.Low, null, Now);
+        var edited = original.Edit("Nový název", null, TodoItemPriority.Low, null, Now);
 
         Assert.Equal(original.Id, edited.Id);
         Assert.Equal(original.UserId, edited.UserId);
@@ -228,12 +227,12 @@ public sealed class TodoItemTests
     {
         var original = CreateFullyPopulatedItem();
 
-        var edited = original.Edit("Nový název", null, TodoPriority.Low, null, Now);
+        var edited = original.Edit("Nový název", null, TodoItemPriority.Low, null, Now);
 
         Assert.NotSame(original, edited);
         Assert.Equal("Napsat Dockerfile", original.Title);
         Assert.Equal("Vícefázový build.", original.Description);
-        Assert.Equal(TodoPriority.High, original.Priority);
+        Assert.Equal(TodoItemPriority.High, original.Priority);
         Assert.Equal(CreatedAt.AddDays(7), original.DueAtUtc);
         Assert.Equal(CreatedAt.AddHours(3), original.UpdatedAtUtc);
     }
